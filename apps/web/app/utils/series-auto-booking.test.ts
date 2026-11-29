@@ -6,6 +6,7 @@ import {
   autoBookingReasonText,
   autoBookingRow,
   methodLabel,
+  parseAutoBookingLimit,
   type AutoBookingDate,
 } from './series-auto-booking'
 
@@ -237,4 +238,22 @@ describe('autoBookingMethodOptions и payload', () => {
     expect(methodLabel('free')).toBe('Бесплатное событие')
     expect(methodLabel('subscription')).toBe('С абонемента')
   })
+})
+
+describe('parseAutoBookingLimit (кабинет)', () => {
+  it.each([
+    ['8', 8],
+    [' 10 ', 10],
+    ['1', 1],
+    ['500', 500],
+  ])('%s → %s', (text, value) =>
+    expect(parseAutoBookingLimit(text)).toEqual({ ok: true, limit: value }),
+  )
+
+  it.each(['', '0', '501', '-3', '2.5', 'abc', '1e2'])('«%s» — ошибка', (text) =>
+    expect(parseAutoBookingLimit(text)).toEqual({
+      ok: false,
+      error: 'Укажите целое число от 1 до 500',
+    }),
+  )
 })
