@@ -260,7 +260,7 @@ const ROUTES: OrgRouteTable = {
   'DELETE /api/organizations/:orgId/series/:seriesId/auto-booking': { access: 'member' },
   'POST /api/organizations/:orgId/series/:seriesId/auto-booking/skip': {
     access: 'member',
-    body: (ids) => ({ eventId: ids.eventId, skipped: true }),
+    body: (ids) => ({ eventId: ids.seriesEventId, skipped: true }),
   },
   'PUT /api/organizations/:orgId/series/:seriesId/auto-booking-limit': {
     access: 'manager',
@@ -486,7 +486,7 @@ describe('IDOR: org-scoped API contract (19.3.1)', () => {
       { organizationId: org.id, name: `План ${marker}`, totalSessions: 8, price: 8000 },
     )
     const invite = await inviteService.create({ userId: owner }, { organizationId: org.id })
-    const { series } = await seriesService.create({ userId: owner }, org.id, {
+    const { series, events: seriesDates } = await seriesService.create({ userId: owner }, org.id, {
       ...seriesBody({ venueId: venue.id }),
       template: { ...seriesBody().template, title: `Серия ${marker}`, venueId: venue.id },
       idempotencyKey: `idor-fixture-${label}`,
@@ -562,6 +562,7 @@ describe('IDOR: org-scoped API contract (19.3.1)', () => {
         inviteId: invite.id,
         requestId: request.id,
         seriesId: series.id,
+        seriesEventId: seriesDates[0]!.id,
         offerId: offer!.id,
         collectionId: collection.id,
         contributionId: contribution.id,

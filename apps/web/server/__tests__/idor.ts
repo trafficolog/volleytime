@@ -41,6 +41,8 @@ export interface OrgFixtureIds {
   requestId: number
   /** Серия событий группы (20.2.2). */
   seriesId: number
+  /** Первая дата этой серии (30.3.2: пропуск даты автозаписи). */
+  seriesEventId: number
   /** Предложение места из листа ожидания (20.3.1). */
   offerId: number
   /** Активный сбор группы (21.2.4). */
