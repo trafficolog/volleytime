@@ -48,6 +48,8 @@ export const UpdateOrganizationSettingsInput = z
     seoIndex: z.boolean(),
     /** Публичная страница группы `/g/<slug>` (24.1.2): выключена — 404. */
     publicPageEnabled: z.boolean(),
+    /** Автоматический no-show через 24 ч (30.2.1): включение действует для событий с этого момента. */
+    autoNoShow: z.boolean(),
     city: optionalText,
     district: optionalText,
     levels: GroupLevelsInput,
@@ -77,6 +79,8 @@ export interface OrganizationSettings {
   cancellationDeadlineHours: number | null
   seoIndex: boolean
   publicPageEnabled: boolean
+  /** Автоматический no-show не отмеченных записей через 24 ч после начала (30.2.1). */
+  autoNoShow: boolean
   city: string | null
   district: string | null
   /** Уровни группы (19.2.3) в порядке шкалы В1–В4+; пустой список — не указаны. */
@@ -99,6 +103,8 @@ const SETTING_KEYS = [
   'levels',
   'slug',
 ] as const satisfies readonly (keyof OrganizationSettings & keyof Organization)[]
+/** Настройки, которые хранятся не своей колонкой (`autoNoShow` — моментом включения). */
+const DERIVED_KEYS = ['autoNoShow'] as const
 
 function isSlugUniqueViolation(error: unknown): boolean {
   for (let e = error as { code?: string; message?: string; cause?: unknown } | undefined; e;) {
@@ -120,6 +126,7 @@ export function pickSettings(org: Organization): OrganizationSettings {
     cancellationDeadlineHours: org.cancellationDeadlineHours,
     seoIndex: org.seoIndex,
     publicPageEnabled: org.publicPageEnabled,
+    autoNoShow: org.autoNoShowSince !== null,
     city: org.city,
     district: org.district,
     levels: org.levels,
@@ -175,7 +182,7 @@ export const organizationSettingsService = {
       if (existing.status === 'archived') throw new OrganizationArchivedError()
 
       const before = pickSettings(existing)
-      const changed = SETTING_KEYS.filter(
+      const changed = [...SETTING_KEYS, ...DERIVED_KEYS].filter(
         (key) => data[key] !== undefined && !sameValue(data[key], before[key]),
       )
       if (changed.length === 0) return before
@@ -186,6 +193,12 @@ export const organizationSettingsService = {
       }
 
       const patch = Object.fromEntries(changed.map((key) => [key, data[key]]))
+      // автоматический no-show хранится моментом включения: события до него не трогаются
+      const { autoNoShow, ...columns } = patch
+      const values =
+        autoNoShow === undefined
+          ? columns
+          : { ...columns, autoNoShowSince: autoNoShow ? new Date() : null }
       if (changed.includes('slug')) {
         const [taken] = await getDb(tx)
           .select({ id: organizations.id })
@@ -197,7 +210,7 @@ export const organizationSettingsService = {
       try {
         ;[updated] = await getDb(tx)
           .update(organizations)
-          .set({ ...patch, updatedAt: new Date() })
+          .set({ ...values, updatedAt: new Date() })
           .where(eq(organizations.id, orgId))
           .returning()
       } catch (error) {

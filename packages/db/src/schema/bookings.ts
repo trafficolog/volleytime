@@ -25,6 +25,11 @@ export const bookingStatusEnum = pgEnum('booking_status', [
   'cancelled',
 ])
 
+/** Посещение места записи (30.2.1, P-19): «опоздал» — тоже посещение. */
+export const attendanceMarkEnum = pgEnum('attendance_mark', ['attended', 'late', 'no_show'])
+/** Откуда отметка: вручную, «пришёл без записи», автоматический no-show планировщика. */
+export const attendanceSourceEnum = pgEnum('attendance_source', ['manual', 'walk_in', 'auto'])
+
 export const bookingMethodEnum = pgEnum('booking_method', [
   'subscription',
   'cash',
@@ -62,6 +67,14 @@ export const bookings = pgTable(
     incarnation: integer('incarnation').notNull().default(1),
     // приглашение, по которому создана запись (20.1.3); у записей на событие `open` — NULL
     inviteId: integer('invite_id').references(() => inviteLinks.id, { onDelete: 'set null' }),
+    // посещаемость (30.2.1): отметка по каждому месту, автор и источник последней отметки;
+    // `status` остаётся сводной осью (attended — хотя бы одно место пришло, иначе no_show)
+    attendanceSeats: attendanceMarkEnum('attendance_seats').array(),
+    attendanceMarkedByUserId: integer('attendance_marked_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    attendanceMarkedAt: timestamp('attendance_marked_at', { withTimezone: true }),
+    attendanceSource: attendanceSourceEnum('attendance_source'),
     bookedAt: timestamp('booked_at', { withTimezone: true }).notNull().defaultNow(),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
@@ -84,6 +97,10 @@ export const bookings = pgTable(
       sql`${t.waitlistSeats} = 0 OR ${t.status} IN ('confirmed', 'pending_payment')`,
     ),
     check('bookings_incarnation_positive', sql`${t.incarnation} >= 1`),
+    check(
+      'bookings_attendance_seats_chk',
+      sql`${t.attendanceSeats} IS NULL OR cardinality(${t.attendanceSeats}) >= 1`,
+    ),
   ],
 )
 

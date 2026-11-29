@@ -21,6 +21,55 @@ export const AttendanceInput = z
   .min(1)
   .max(500)
 
+/** Отметка места (30.2.1, P-19): «опоздал» — тоже посещение. */
+export const AttendanceMark = z.enum(['attended', 'late', 'no_show'])
+export type AttendanceMark = z.infer<typeof AttendanceMark>
+
+/**
+ * PATCH …/events/{id}/attendance (30.2.1): `marks` — записи события (статус всей записи или по
+ * местам), `walkIns` — «пришёл без записи» (участник группы, запись задним числом).
+ */
+export const SaveAttendanceInput = z
+  .object({
+    marks: z
+      .array(
+        z.union([
+          z.object({ bookingId: z.number().int().positive(), status: AttendanceMark }).strict(),
+          z
+            .object({
+              bookingId: z.number().int().positive(),
+              seats: z.array(AttendanceMark).min(1).max(10),
+            })
+            .strict(),
+        ]),
+      )
+      .max(500)
+      .default([]),
+    walkIns: z
+      .array(
+        z
+          .object({
+            userId: z.number().int().positive(),
+            status: z.enum(['attended', 'late']).default('attended'),
+            seats: z.number().int().min(1).max(10).optional(),
+          })
+          .strict(),
+      )
+      .max(100)
+      .default([]),
+  })
+  .strict()
+  .refine((v) => v.marks.length + v.walkIns.length > 0, 'At least one mark is required')
+  .refine(
+    (v) => new Set(v.marks.map((m) => m.bookingId)).size === v.marks.length,
+    'Duplicate bookingId',
+  )
+  .refine(
+    (v) => new Set(v.walkIns.map((w) => w.userId)).size === v.walkIns.length,
+    'Duplicate userId',
+  )
+export type SaveAttendanceInput = z.input<typeof SaveAttendanceInput>
+
 export const PageInput = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),

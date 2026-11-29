@@ -101,6 +101,11 @@ const ROUTES: OrgRouteTable = {
     access: 'manager',
     body: (ids) => ({ marks: [{ bookingId: ids.bookingId, attended: true }] }),
   },
+  // 30.2.1: тренер события тоже вправе (роль на событии) — проверяет attendance-api.integration.test.ts
+  'PATCH /api/organizations/:orgId/events/:eventId/attendance': {
+    access: 'manager',
+    body: (ids) => ({ marks: [{ bookingId: ids.bookingId, status: 'attended' }] }),
+  },
   'GET /api/organizations/:orgId/events/:eventId/bookings': { access: 'manager' },
   'POST /api/organizations/:orgId/events/:eventId/bookings': {
     access: 'member',
@@ -835,6 +840,12 @@ describe('IDOR: org-scoped API contract (19.3.1)', () => {
       'POST',
       '/events/:eventId/attendance',
       (b: OrgFixtureIds) => ({ marks: [{ bookingId: b.bookingId, attended: false }] }),
+    ],
+    [
+      'attendance (PATCH) with booking of another group',
+      'PATCH',
+      '/events/:eventId/attendance',
+      (b: OrgFixtureIds) => ({ marks: [{ bookingId: b.bookingId, status: 'no_show' }] }),
     ],
   ] as const)(
     'foreign id in body: %s is rejected and changes nothing',

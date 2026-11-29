@@ -146,6 +146,8 @@ const CODE_STATUS: Record<string, number> = {
   'booking.event_not_bookable': 422,
   'booking.not_found': 404,
   'booking.attendance_too_early': 422,
+  'booking.attendance_window_closed': 403,
+  'booking.walk_in_not_member': 422,
   'booking.method_not_allowed': 422,
   'booking.not_cancellable': 409,
   'booking.seats_over_limit': 422,

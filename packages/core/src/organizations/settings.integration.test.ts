@@ -67,6 +67,7 @@ describe('organizationSettingsService (integration)', () => {
         cancellationDeadlineHours: 6,
         seoIndex: false,
         publicPageEnabled: false,
+        autoNoShow: true,
         city: 'Минск',
         district: null,
         levels: [],

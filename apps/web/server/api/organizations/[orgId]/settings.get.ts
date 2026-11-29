@@ -36,6 +36,11 @@ defineRouteMeta({
                       type: 'boolean',
                       description: 'публичная страница группы /g/<slug> (24.1.2)',
                     },
+                    autoNoShow: {
+                      type: 'boolean',
+                      description:
+                        'автоматический no-show не отмеченных записей через 24 ч (30.2.1)',
+                    },
                     city: { type: 'string', nullable: true },
                     district: { type: 'string', nullable: true },
                     levels: {

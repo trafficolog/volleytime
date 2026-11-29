@@ -66,7 +66,7 @@ describe('migration 0050 series auto booking (integration)', { timeout: 90_000 }
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackSeriesAutoBooking(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -117,7 +117,8 @@ describe('migration 0050 series auto booking (integration)', { timeout: 90_000 }
       const f = await seriesFixture(sql, 'sab-r')
       await sql`INSERT INTO series_auto_bookings (organization_id, series_id, user_id, method)
         VALUES (${f.orgId}, ${f.seriesId}, ${f.userId}, 'cash')`
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0050 refused/)
+      // 30.2.1: поверх 0050 лежит 0051 — помощник снимает её первой
+      await expect(rollbackSeriesAutoBooking(url)).rejects.toThrow(/rollback 0050 refused/)
       await sql`DELETE FROM series_auto_bookings`
       await sql`UPDATE event_series SET auto_booking_limit = 4 WHERE id = ${f.seriesId}`
       await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0050 refused/)
