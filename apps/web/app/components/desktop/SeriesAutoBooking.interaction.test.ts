@@ -93,7 +93,7 @@ describe('кабинет: лимит автозаписей серии (M-30, 30
       method: 'PUT',
       body: { limit: null },
     })
-    expect(wrapper!.text()).toContain('Подписки игроков сохранены')
+    expect(wrapper!.text()).toContain('подписки игроков сохранены')
   })
 
   it('«Сохранить» неактивна без изменений', async () => {

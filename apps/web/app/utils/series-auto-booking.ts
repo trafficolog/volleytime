@@ -200,3 +200,15 @@ const METHOD_LABELS: Record<string, string> = {
 }
 
 export const methodLabel = (method: string): string => METHOD_LABELS[method] ?? method
+
+const LIMIT_ERROR = 'Укажите целое число от 1 до 500'
+
+/** Лимит автозаписей на дату из поля формы (контракт PUT …/auto-booking-limit: 1–500). */
+export function parseAutoBookingLimit(
+  text: string,
+): { ok: true; limit: number } | { ok: false; error: string } {
+  const value = text.trim()
+  if (!/^\d+$/.test(value)) return { ok: false, error: LIMIT_ERROR }
+  const limit = Number(value)
+  return limit >= 1 && limit <= 500 ? { ok: true, limit } : { ok: false, error: LIMIT_ERROR }
+}
