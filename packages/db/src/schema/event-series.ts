@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
+  check,
   date,
   index,
   integer,
@@ -43,6 +44,8 @@ export const eventSeries = pgTable(
     timezone: varchar('timezone', { length: 64 }).notNull(),
     status: eventSeriesStatusEnum('status').notNull().default('active'),
     idempotencyKey: text('idempotency_key'),
+    // лимит автозаписей на дату серии (30.3.2, M-30): NULL — автозапись выключена организатором
+    autoBookingLimit: integer('auto_booking_limit'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -51,6 +54,10 @@ export const eventSeries = pgTable(
     uniqueIndex('event_series_idempotency_uniq')
       .on(t.organizationId, t.idempotencyKey)
       .where(sql`${t.idempotencyKey} IS NOT NULL`),
+    check(
+      'event_series_auto_booking_limit_chk',
+      sql`${t.autoBookingLimit} IS NULL OR ${t.autoBookingLimit} BETWEEN 1 AND 500`,
+    ),
   ],
 )
 

@@ -2,6 +2,7 @@ import { expireDueOffers, offerFreeSeatsSweep } from '../bookings/offers'
 import { closeDueEvents, type CloseSummary } from '../events/auto-close'
 import { purgeExpiredFeatureEvents } from '../feature-analytics/service'
 import { ownershipTransferService } from '../organization-lifecycle/service'
+import { autoBookOpenSeriesDates } from '../series/auto-booking'
 
 import { enqueueBookingOpened, enqueueReminders } from './event-notifications'
 import { processDueJobs, purgeCompletedJobs, type DeliverySummary } from './journal'
@@ -20,7 +21,7 @@ export interface TickSummary {
 /**
  * Один проход планировщика (20.3.1). Все переходы выводятся из состояния БД на момент `now`, поэтому
  * проход переживает перезапуск (расписание не хранится отдельно и не теряется), повторный и
- * параллельный проходы идемпотентны. Порядок: истечение предложений → закрытие записи (и фиксация
+ * параллельный проходы идемпотентны. Порядок: автозапись на серию (30.3.2) → истечение предложений → закрытие записи (и фиксация
  * split) → постановка «запись открыта» и напоминаний → доставка журнала → очистка журнала старше
  * 90 дней. Сбой шага не останавливает остальные.
  */
@@ -43,6 +44,10 @@ export async function runSchedulerTick(
       console.error(`[scheduler] ${name} failed`, e)
     }
   }
+  // автозапись на серию (30.3.2) — первой: подписчики получают места открытых дат до общей очереди
+  await step('series.auto_booking', async () => {
+    await autoBookOpenSeriesDates(now)
+  })
   await step('offers.expire', async () => {
     summary.expiredOffers = await expireDueOffers(now)
   })

@@ -42,3 +42,24 @@ export class SeriesFromInPastError extends SeriesError {
     super('series.from_in_past', 'Series dates before today cannot be cancelled')
   }
 }
+
+/** Автозапись на серию выключена: организатор не задал лимит (30.3.2). */
+export class SeriesAutoBookingDisabledError extends SeriesError {
+  constructor() {
+    super('series.auto_booking_disabled', 'Auto booking is not enabled for this series')
+  }
+}
+
+/** Пропуск или возврат даты без подписки на автозапись серии (30.3.2). */
+export class SeriesAutoBookingNotSubscribedError extends SeriesError {
+  constructor() {
+    super('series.auto_booking_not_subscribed', 'You are not subscribed to this series')
+  }
+}
+
+/** Запись на дату закрыта (или дата прошла, отменена): пропуск без штрафа уже невозможен (30.3.2). */
+export class SeriesAutoBookingClosedError extends SeriesError {
+  constructor() {
+    super('series.auto_booking_closed', 'Booking for this date is closed')
+  }
+}

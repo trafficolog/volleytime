@@ -26,7 +26,8 @@ import { auditService } from '../audit/service'
 import { isBookingClosedBySchedule } from '../events/booking-close'
 import { EventNotFoundError } from '../events/errors'
 import { consumeEventInvite } from '../invites/event-invites'
-import { collectNotification } from '../notifier/collect'
+import { collectNotification, markNotificationsCommitted } from '../notifier/collect'
+import type { PendingNotification } from '../notifier/types'
 import {
   paidSeatsOf,
   syncPendingPaymentsFeed,
@@ -77,6 +78,13 @@ import {
   type ChangeSeatsInput as ChangeSeats,
 } from './schemas'
 import { inQueueSql, OCCUPYING_STATUSES } from './seats'
+import {
+  autoBookSeriesDate,
+  isSeriesAutoBooking,
+  markSeriesAutoBookingCancelled,
+  markSeriesDateBookedManually,
+  SERIES_AUTO_BOOK_INLINE_MAX,
+} from './series-auto'
 
 export interface EventBookingRow {
   id: number
@@ -240,12 +248,22 @@ export const bookingService = {
    * Мест нет → waitlisted на все места. Свободных меньше, чем просили → 409 `booking.not_enough_seats`,
    * если игрок явно не согласился на очередь (`allowWaitlist`): тогда часть в основу, часть в очередь.
    * Advisory-lock события + unique(event,user) защищают от гонок (5.3.5, 5.13.7).
+   * Дата серии с автозаписью (30.3.2): под тем же lock до своей записи сначала записываются
+   * подписчики серии — они идут раньше общей очереди. `opts.seriesAutoBooking: false` — запись
+   * самой автозаписи (подписчик), без повторного прохода.
    */
-  async book(ctx: ServiceContext, orgId: number, eventId: number, input: Input): Promise<Booking> {
+  async book(
+    ctx: ServiceContext,
+    orgId: number,
+    eventId: number,
+    input: Input,
+    opts: { seriesAutoBooking?: boolean } = {},
+  ): Promise<Booking> {
     const parsed = BookInput.parse(input)
     const db = getDb(ctx)
-
-    return db.transaction(async (tx) => {
+    const viaSeries = opts.seriesAutoBooking !== false
+    type BookTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
+    const outcome = await db.transaction(async (tx) => {
       // Read pricing only after the shared event lock: a mode edit may have just committed.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${eventId})`)
       const txCtx = { ...ctx, db: tx }
@@ -263,197 +281,245 @@ export const bookingService = {
       if (await isBookingClosedBySchedule(tx, event))
         throw new EventNotBookableError('booking closed')
       if (event.pricingSettledAt) throw new EventNotBookableError('pricing already settled')
-      if (event.priceMode === 'split' && !['cash', 'transfer'].includes(parsed.method)) {
-        throw new BookingMethodNotAllowedError(parsed.method)
-      }
-      // метод должен соответствовать цене (Task 5.13.9): платное — только абонемент/наличные/перевод
-      if (event.price > 0 && !PAID_METHODS.includes(parsed.method)) {
-        throw new BookingMethodNotAllowedError(parsed.method)
-      }
-
-      // 2. активное членство
-      const member = await tx.query.organizationMembers.findFirst({
-        where: and(
-          eq(organizationMembers.organizationId, orgId),
-          eq(organizationMembers.userId, ctx.userId),
-        ),
-      })
-      // pending — заявка, не участник (5.13.11)
-      if (!member || member.status !== 'active') {
-        throw new EventNotBookableError(
-          member?.status === 'pending' ? 'membership pending approval' : 'not a member',
+      // автозапись на серию (30.3.2): подписчики — раньше общей очереди, тем же сервисом записи, под
+      // тем же lock. Сам игрок из прохода исключён (его записывает этот вызов), число подписчиков за
+      // вызов ограничено (остальных — планировщик). Своя запись — в точке сохранения: её отказ не
+      // откатывает автозаписи, транзакция фиксируется, а отказ возвращается вызывающему.
+      let autoBooked = 0
+      if (viaSeries && event.seriesId !== null) {
+        autoBooked = await autoBookSeriesDate(
+          txCtx,
+          event,
+          (c, i) => bookingService.book(c, orgId, eventId, i, { seriesAutoBooking: false }),
+          { excludeUserId: ctx.userId, maxAttempts: SERIES_AUTO_BOOK_INLINE_MAX },
         )
       }
+      // свой контекст записи: уведомления своей записи — в отдельный буфер, сливаемый при успехе
+      const own = async (tx: BookTx, ctx: ServiceContext): Promise<Booking> => {
+        const txCtx = { ...ctx, db: tx }
+        if (event.priceMode === 'split' && !['cash', 'transfer'].includes(parsed.method)) {
+          throw new BookingMethodNotAllowedError(parsed.method)
+        }
+        // метод должен соответствовать цене (Task 5.13.9): платное — только абонемент/наличные/перевод
+        if (event.price > 0 && !PAID_METHODS.includes(parsed.method)) {
+          throw new BookingMethodNotAllowedError(parsed.method)
+        }
 
-      if (parsed.method === 'subscription') {
-        await organizationService.requireSubscriptionsEnabled(txCtx, orgId)
-      }
-
-      // 3. существующая бронь (reactivation если cancelled)
-      const existing = await tx.query.bookings.findFirst({
-        where: and(eq(bookings.eventId, eventId), eq(bookings.userId, ctx.userId)),
-      })
-      if (existing && existing.status !== 'cancelled') throw new AlreadyBookedError()
-      if (existing?.allocatedAmount != null) throw new EventNotBookableError('allocation is final')
-
-      // 3a. режим записи (20.1.3): на событие `invite` — только по валидному приглашению; проверка и
-      // израсходование однократной ссылки — здесь, под lock события, в транзакции записи.
-      // Владелец и организатор записывают себя без приглашения (решение владельца 2026-10-15);
-      // book() всегда записывает ctx.userId — записи «за другого» здесь нет
-      const inviteId =
-        event.joinMode === 'invite' && !canManageContent(member)
-          ? await consumeEventInvite(txCtx, event, {
-              inviteToken: parsed.inviteToken,
-              previous: existing
-                ? { bookingId: existing.id, inviteId: existing.inviteId }
-                : undefined,
-            })
-          : null
-
-      // 4. места: лимит группы и вместимость, затем свободные места под lock (SUM(seats));
-      // места под активными предложениями из очереди заняты (20.3.1, D-03)
-      await assertSeatsAllowed(txCtx, orgId, event, parsed.seats)
-      // справедливость очереди (follow-up 20.3.1): свободное место сначала уходит голове очереди
-      await settleQueueBeforeTaking(txCtx, event)
-      const free = Math.max(0, event.capacity - (await reservedSeats(tx, eventId)))
-      const mainSeats = Math.min(free, parsed.seats)
-      if (mainSeats > 0 && mainSeats < parsed.seats && !parsed.allowWaitlist) {
-        throw new BookingNotEnoughSeatsError(free)
-      }
-      const queueSeats = parsed.seats - mainSeats
-
-      // 5. метод/статус
-      let status: 'confirmed' | 'waitlisted' | 'pending_payment'
-      let method = parsed.method
-      let confirmedAt: Date | null = null
-      let subscriptionId: number | null = null
-
-      if (mainSeats === 0) {
-        status = 'waitlisted'
-        if (event.priceMode === 'fixed' && event.price === 0) method = 'free'
-        // выбранный абонемент запоминаем, сессии списываются при промоушене (5.13.6)
-        else if (parsed.method === 'subscription') subscriptionId = parsed.subscriptionId ?? null
-      } else if (event.priceMode === 'split') {
-        status = 'pending_payment'
-      } else if (event.price === 0) {
-        status = 'confirmed'
-        method = 'free'
-        confirmedAt = new Date()
-      } else if (parsed.method === 'subscription') {
-        // одно занятие на место, все с одного абонемента (atomic, FIFO или конкретный)
-        const consumed = await subscriptionService.consumeSessions(
-          { userId: ctx.userId, db: tx },
-          orgId,
-          mainSeats,
-          parsed.subscriptionId,
-        )
-        subscriptionId = consumed.id
-        status = 'confirmed'
-        confirmedAt = new Date()
-      } else {
-        // cash/transfer/online — места заняты, ждут подтверждения оплаты (Phase 6)
-        status = 'pending_payment'
-      }
-      const seatColumns =
-        status === 'waitlisted'
-          ? { seats: queueSeats, waitlistSeats: 0 }
-          : { seats: mainSeats, waitlistSeats: queueSeats }
-
-      // 6. запись (reactivation обновляет cancelled-строку, иначе insert; воплощение +1 — триггер БД)
-      let result: Booking
-      if (existing) {
-        const [reactivated] = await tx
-          .update(bookings)
-          .set({
-            status,
-            method,
-            confirmedAt,
-            ...seatColumns,
-            // связи от прошлой брони сбрасываются (Task 5.13.8): новый абонемент/платёж ниже
-            subscriptionId,
-            paymentId: null,
-            ...(inviteId !== null ? { inviteId } : {}),
-            cancelledAt: null,
-            bookedAt: new Date(),
-            updatedAt: new Date(),
-          })
-          .where(eq(bookings.id, existing.id))
-          .returning()
-        result = reactivated!
-      } else {
-        const [created] = await tx
-          .insert(bookings)
-          .values({
-            eventId,
-            userId: ctx.userId,
-            organizationId: orgId,
-            status,
-            method,
-            subscriptionId,
-            confirmedAt,
-            inviteId,
-            ...seatColumns,
-          })
-          .returning()
-        result = created!
-      }
-
-      // 7. платежи для pending_payment (cash/transfer): один платёж на место (ADR, 20.1.2)
-      if (
-        event.priceMode === 'fixed' &&
-        status === 'pending_payment' &&
-        (method === 'cash' || method === 'transfer')
-      ) {
-        // notifications прокидываем: организаторы получают одно уведомление на запись (8.8.6)
-        await paymentService.createSeatPayments(txCtx, result, {
-          count: mainSeats,
-          amount: event.price,
-          currency: event.currency,
-          method,
+        // 2. активное членство
+        const member = await tx.query.organizationMembers.findFirst({
+          where: and(
+            eq(organizationMembers.organizationId, orgId),
+            eq(organizationMembers.userId, ctx.userId),
+          ),
         })
-        result = (await paymentService.syncBookingPayments(txCtx, result.id))!
-      }
-      await auditService.record(txCtx, {
-        organizationId: orgId,
-        action: AUDIT_ACTIONS.BOOKING_CREATED,
-        entityType: 'booking',
-        entityId: result.id,
-        newValue: {
-          eventId,
-          status: result.status,
-          method: result.method,
-          seats: result.seats,
-          waitlistSeats: result.waitlistSeats,
-        },
-      })
-      // лента организатора: «Новая запись» (21.4.5), только запись в ленту — в Telegram не уходит
-      await writeBookingCreatedFeed(tx, result, event, result.status)
-      // собрать уведомление (отправится после коммита)
-      collectNotification(ctx, {
-        userId: ctx.userId,
-        type:
-          result.status === 'waitlisted'
-            ? 'booking_waitlisted'
-            : event.priceMode === 'split'
-              ? 'split_booking_reserved'
-              : result.status === 'pending_payment'
-                ? 'booking_pending_payment' // место держится до подтверждения оплаты (8.9.1)
-                : 'booking_confirmed',
-        params: {
-          eventTitle: event.title,
-          eventDate: event.startsAt.toISOString(),
-          organizationId: orgId,
-          eventId,
-          amount: event.price * (result.status === 'waitlisted' ? 1 : result.seats),
-          currency: event.currency,
-          method: result.method,
-          seats: result.seats,
-          waitlistSeats: result.waitlistSeats,
-        },
-      })
+        // pending — заявка, не участник (5.13.11)
+        if (!member || member.status !== 'active') {
+          throw new EventNotBookableError(
+            member?.status === 'pending' ? 'membership pending approval' : 'not a member',
+          )
+        }
 
-      return result
+        if (parsed.method === 'subscription') {
+          await organizationService.requireSubscriptionsEnabled(txCtx, orgId)
+        }
+
+        // 3. существующая бронь (reactivation если cancelled)
+        const existing = await tx.query.bookings.findFirst({
+          where: and(eq(bookings.eventId, eventId), eq(bookings.userId, ctx.userId)),
+        })
+        if (existing && existing.status !== 'cancelled') {
+          // подписчика уже записала автозапись (чужая запись или планировщик под тем же lock) —
+          // запись есть, повторный запрос получает её же (30.3.2)
+          if (viaSeries && (await isSeriesAutoBooking(tx, existing.id))) return existing
+          throw new AlreadyBookedError()
+        }
+        if (existing?.allocatedAmount != null)
+          throw new EventNotBookableError('allocation is final')
+
+        // 3a. режим записи (20.1.3): на событие `invite` — только по валидному приглашению; проверка и
+        // израсходование однократной ссылки — здесь, под lock события, в транзакции записи.
+        // Владелец и организатор записывают себя без приглашения (решение владельца 2026-10-15);
+        // book() всегда записывает ctx.userId — записи «за другого» здесь нет
+        const inviteId =
+          event.joinMode === 'invite' && !canManageContent(member)
+            ? await consumeEventInvite(txCtx, event, {
+                inviteToken: parsed.inviteToken,
+                previous: existing
+                  ? { bookingId: existing.id, inviteId: existing.inviteId }
+                  : undefined,
+              })
+            : null
+
+        // 4. места: лимит группы и вместимость, затем свободные места под lock (SUM(seats));
+        // места под активными предложениями из очереди заняты (20.3.1, D-03)
+        await assertSeatsAllowed(txCtx, orgId, event, parsed.seats)
+        // справедливость очереди (follow-up 20.3.1): свободное место сначала уходит голове очереди
+        await settleQueueBeforeTaking(txCtx, event)
+        const free = Math.max(0, event.capacity - (await reservedSeats(tx, eventId)))
+        const mainSeats = Math.min(free, parsed.seats)
+        if (mainSeats > 0 && mainSeats < parsed.seats && !parsed.allowWaitlist) {
+          throw new BookingNotEnoughSeatsError(free)
+        }
+        const queueSeats = parsed.seats - mainSeats
+
+        // 5. метод/статус
+        let status: 'confirmed' | 'waitlisted' | 'pending_payment'
+        let method = parsed.method
+        let confirmedAt: Date | null = null
+        let subscriptionId: number | null = null
+
+        if (mainSeats === 0) {
+          status = 'waitlisted'
+          if (event.priceMode === 'fixed' && event.price === 0) method = 'free'
+          // выбранный абонемент запоминаем, сессии списываются при промоушене (5.13.6)
+          else if (parsed.method === 'subscription') subscriptionId = parsed.subscriptionId ?? null
+        } else if (event.priceMode === 'split') {
+          status = 'pending_payment'
+        } else if (event.price === 0) {
+          status = 'confirmed'
+          method = 'free'
+          confirmedAt = new Date()
+        } else if (parsed.method === 'subscription') {
+          // одно занятие на место, все с одного абонемента (atomic, FIFO или конкретный)
+          const consumed = await subscriptionService.consumeSessions(
+            { userId: ctx.userId, db: tx },
+            orgId,
+            mainSeats,
+            parsed.subscriptionId,
+          )
+          subscriptionId = consumed.id
+          status = 'confirmed'
+          confirmedAt = new Date()
+        } else {
+          // cash/transfer/online — места заняты, ждут подтверждения оплаты (Phase 6)
+          status = 'pending_payment'
+        }
+        const seatColumns =
+          status === 'waitlisted'
+            ? { seats: queueSeats, waitlistSeats: 0 }
+            : { seats: mainSeats, waitlistSeats: queueSeats }
+
+        // 6. запись (reactivation обновляет cancelled-строку, иначе insert; воплощение +1 — триггер БД)
+        let result: Booking
+        if (existing) {
+          const [reactivated] = await tx
+            .update(bookings)
+            .set({
+              status,
+              method,
+              confirmedAt,
+              ...seatColumns,
+              // связи от прошлой брони сбрасываются (Task 5.13.8): новый абонемент/платёж ниже
+              subscriptionId,
+              paymentId: null,
+              ...(inviteId !== null ? { inviteId } : {}),
+              cancelledAt: null,
+              bookedAt: new Date(),
+              updatedAt: new Date(),
+            })
+            .where(eq(bookings.id, existing.id))
+            .returning()
+          result = reactivated!
+        } else {
+          const [created] = await tx
+            .insert(bookings)
+            .values({
+              eventId,
+              userId: ctx.userId,
+              organizationId: orgId,
+              status,
+              method,
+              subscriptionId,
+              confirmedAt,
+              inviteId,
+              ...seatColumns,
+            })
+            .returning()
+          result = created!
+        }
+
+        // 7. платежи для pending_payment (cash/transfer): один платёж на место (ADR, 20.1.2)
+        if (
+          event.priceMode === 'fixed' &&
+          status === 'pending_payment' &&
+          (method === 'cash' || method === 'transfer')
+        ) {
+          // notifications прокидываем: организаторы получают одно уведомление на запись (8.8.6)
+          await paymentService.createSeatPayments(txCtx, result, {
+            count: mainSeats,
+            amount: event.price,
+            currency: event.currency,
+            method,
+          })
+          result = (await paymentService.syncBookingPayments(txCtx, result.id))!
+        }
+        await auditService.record(txCtx, {
+          organizationId: orgId,
+          action: AUDIT_ACTIONS.BOOKING_CREATED,
+          entityType: 'booking',
+          entityId: result.id,
+          newValue: {
+            eventId,
+            status: result.status,
+            method: result.method,
+            seats: result.seats,
+            waitlistSeats: result.waitlistSeats,
+          },
+        })
+        // лента организатора: «Новая запись» (21.4.5), только запись в ленту — в Telegram не уходит
+        await writeBookingCreatedFeed(tx, result, event, result.status)
+        // собрать уведомление (отправится после коммита)
+        collectNotification(ctx, {
+          userId: ctx.userId,
+          type:
+            result.status === 'waitlisted'
+              ? 'booking_waitlisted'
+              : event.priceMode === 'split'
+                ? 'split_booking_reserved'
+                : result.status === 'pending_payment'
+                  ? 'booking_pending_payment' // место держится до подтверждения оплаты (8.9.1)
+                  : 'booking_confirmed',
+          params: {
+            eventTitle: event.title,
+            eventDate: event.startsAt.toISOString(),
+            organizationId: orgId,
+            eventId,
+            amount: event.price * (result.status === 'waitlisted' ? 1 : result.seats),
+            currency: event.currency,
+            method: result.method,
+            seats: result.seats,
+            waitlistSeats: result.waitlistSeats,
+          },
+        })
+
+        // подписчик серии записался сам — дата больше не ждёт автозаписи (30.3.2)
+        if (viaSeries && event.seriesId !== null) {
+          await markSeriesDateBookedManually(txCtx, event, ctx.userId)
+        }
+        return result
+      }
+      if (autoBooked === 0) return { booking: await own(tx, ctx) }
+      // уведомления своей записи — только если её точка сохранения не откатилась
+      const ownNotifications: PendingNotification[] = []
+      try {
+        const booking = await tx.transaction((sp) =>
+          own(sp, { ...ctx, notifications: ctx.notifications ? ownNotifications : undefined }),
+        )
+        ctx.notifications?.push(...ownNotifications)
+        return { booking }
+      } catch (error) {
+        const code = (error as { code?: unknown }).code
+        // только доменный отказ записи; сбой БД откатывает всё
+        if (typeof code !== 'string' || !/^[a-z_]+\.[a-z_.]+$/.test(code)) throw error
+        return { error }
+      }
     })
+    if ('error' in outcome) {
+      // автозаписи зафиксированы: их уведомления в коллекторе уходят и при отказе своей записи
+      markNotificationsCommitted(outcome.error)
+      throw outcome.error
+    }
+    return outcome.booking
   },
 
   /**
@@ -903,11 +969,13 @@ export const bookingService = {
    * Отменить бронь целиком. Восстанавливает занятия абонемента (по месту), отменяет неоплаченные
    * платежи мест и освобождает оплаченные без возврата (D-14), продвигает очередь.
    * self или byAdmin. Deadline действует только для self (admin bypass).
+   * `waivePolicy` — «Пропустить» дату автозаписи на серию (30.3.2): игрок снимает свою автозапись
+   * без запрета отмены и срока группы (без штрафа); деньги — как при любой отмене.
    */
   async cancel(
     ctx: ServiceContext,
     bookingId: number,
-    opts: { byAdmin?: boolean; subscriptionSeats?: number } = {},
+    opts: { byAdmin?: boolean; subscriptionSeats?: number; waivePolicy?: boolean } = {},
   ): Promise<{ booking: Booking; promoted: Booking | null }> {
     const db = getDb(ctx)
     return db.transaction(async (tx) => {
@@ -932,7 +1000,8 @@ export const bookingService = {
       }
 
       // политика группы (снимок D-02): запрет отмены игроком — до проверок посещения (порядок R0.7)
-      if (isSelf && !opts.byAdmin && !event.cancellationAllowed) {
+      const bypassPolicy = !!opts.byAdmin || (isSelf && !!opts.waivePolicy)
+      if (isSelf && !bypassPolicy && !event.cancellationAllowed) {
         throw new BookingCancellationNotAllowedError()
       }
 
@@ -945,7 +1014,7 @@ export const bookingService = {
       }
 
       // политика группы (снимок D-02) и срок: только для игрока; организатор отменяет всегда
-      if (isSelf && !opts.byAdmin) assertSelfCancellable(event) // срок отмены
+      if (isSelf && !bypassPolicy) assertSelfCancellable(event) // срок отмены
 
       const freedSlot = booking.status === 'confirmed' || booking.status === 'pending_payment'
 
@@ -973,6 +1042,9 @@ export const bookingService = {
       // активное предложение места отменённой записи снимается, его места уходят дальше (20.3.1)
       const revoked = await revokeBookingOffers(tx, booking.id)
 
+      // обычная отмена автозаписи: «Пропустить» больше не снимает эту строку без политики (30.3.2)
+      if (!opts.waivePolicy) await markSeriesAutoBookingCancelled({ ...ctx, db: tx }, booking.id)
+
       const [cancelled] = await tx
         .update(bookings)
         .set({
@@ -996,7 +1068,11 @@ export const bookingService = {
             seats: booking.seats,
             waitlistSeats: booking.waitlistSeats,
           },
-          newValue: { status: 'cancelled', byAdmin: !!opts.byAdmin },
+          newValue: {
+            status: 'cancelled',
+            byAdmin: !!opts.byAdmin,
+            ...(opts.waivePolicy ? { seriesAutoSkip: true } : {}),
+          },
         },
       )
 

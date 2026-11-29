@@ -112,6 +112,8 @@ export interface SeriesView {
   template: unknown
   timezone: string
   status: EventSeries['status']
+  /** Лимит автозаписей на дату (30.3.2); `null` — автозапись выключена. */
+  autoBookingLimit: number | null
   createdAt: Date
   updatedAt: Date
 }
@@ -306,6 +308,7 @@ function seriesView(s: EventSeries): SeriesView {
     template: s.template,
     timezone: s.timezone,
     status: s.status,
+    autoBookingLimit: s.autoBookingLimit,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   }

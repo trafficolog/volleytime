@@ -104,3 +104,27 @@ export type UpdateSeriesInput = z.input<typeof UpdateSeriesInput>
 /** POST …/series/{id}/cancel — отменить дату `from` и все последующие. */
 export const CancelSeriesInput = z.object({ from: IsoDay }).strict()
 export type CancelSeriesInput = z.input<typeof CancelSeriesInput>
+
+/**
+ * PUT …/series/{id}/auto-booking — подписка на автозапись (30.3.2): способ оплаты записей — как у
+ * ручной записи (`online` пока недоступен); абонемент — только свой (проверяет сервис).
+ */
+export const SubscribeAutoBookingInput = z
+  .object({
+    method: z.enum(['subscription', 'cash', 'transfer', 'free']),
+    subscriptionId: z.number().int().positive().optional(),
+  })
+  .strict()
+export type SubscribeAutoBookingInput = z.input<typeof SubscribeAutoBookingInput>
+
+/** POST …/series/{id}/auto-booking/skip — «Пропустить» (`skipped: true`) / «Вернуть» дату. */
+export const SkipAutoBookingDateInput = z
+  .object({ eventId: z.number().int().positive(), skipped: z.boolean() })
+  .strict()
+export type SkipAutoBookingDateInput = z.input<typeof SkipAutoBookingDateInput>
+
+/** PUT …/series/{id}/auto-booking-limit — лимит автозаписей на дату; `null` выключает автозапись. */
+export const AutoBookingLimitInput = z
+  .object({ limit: z.number().int().min(1).max(500).nullable() })
+  .strict()
+export type AutoBookingLimitInput = z.input<typeof AutoBookingLimitInput>

@@ -72,6 +72,10 @@ export const AUDIT_ACTIONS = {
   SERIES_CREATED: 'event_series.created',
   SERIES_UPDATED: 'event_series.updated',
   SERIES_CANCELLED: 'event_series.cancelled',
+  // автозапись на серию (30.3.2): лимит организатора и подписка игрока (способ оплаты, без сумм)
+  SERIES_AUTO_BOOKING_LIMIT_UPDATED: 'event_series.auto_booking_limit_updated',
+  SERIES_AUTO_BOOKING_SUBSCRIBED: 'event_series.auto_booking_subscribed',
+  SERIES_AUTO_BOOKING_UNSUBSCRIBED: 'event_series.auto_booking_unsubscribed',
   BOOKING_CREATED: 'booking.created',
   BOOKING_CANCELLED: 'booking.cancelled',
   BOOKING_PROMOTED: 'booking.promoted',

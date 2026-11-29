@@ -180,6 +180,11 @@ const CODE_STATUS: Record<string, number> = {
   'series.too_many_dates': 422,
   'series.idempotency_conflict': 409,
   'series.from_in_past': 422,
+  // автозапись на серию (30.3.2)
+  'series.auto_booking_disabled': 409,
+  'series.auto_booking_not_subscribed': 409,
+  'series.auto_booking_closed': 409,
+  'series.auto_booking_full': 409,
   'event.series_date_locked': 409,
   // фоновые задачи события (20.3.1): время открытия записи и предложения мест из очереди
   'event.scheduler_disabled': 409,

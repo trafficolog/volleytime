@@ -26,5 +26,11 @@ export {
   type FeedItem,
   type FeedPage,
 } from './feed'
-export { collectNotification, createNotificationCollector, dispatchNotifications } from './collect'
+export {
+  collectNotification,
+  createNotificationCollector,
+  dispatchNotifications,
+  markNotificationsCommitted,
+  notificationsCommitted,
+} from './collect'
 export type { PendingNotification } from './types'
