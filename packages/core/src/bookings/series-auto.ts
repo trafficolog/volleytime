@@ -23,6 +23,15 @@ export type SeriesAutoBookFn = (ctx: ServiceContext, input: BookInput) => Promis
 
 const DOMAIN_CODE = /^[a-z_]+\.[a-z_.]+$/
 
+/** Сколько подписчиков ручная запись обрабатывает синхронно; остальных — проход планировщика. */
+export const SERIES_AUTO_BOOK_INLINE_MAX = 5
+
+/** Автозапись снята обычной отменой: строка даты остаётся в лимите, но больше не автозапись. */
+export const SERIES_AUTO_BOOKING_CANCELLED = 'series.auto_booking_cancelled'
+
+/** Подписчик записался на дату сам: автозапись на неё не выполняется. */
+export const SERIES_AUTO_BOOKING_MANUAL = 'series.auto_booking_manual'
+
 /** Свободного места нет: автозапись в лист ожидания не ставит (30.3.2). */
 export class SeriesAutoBookingFullError extends BookingError {
   constructor() {
@@ -64,6 +73,7 @@ export async function autoBookSeriesDate(
   ctx: ServiceContext,
   event: Event,
   book: SeriesAutoBookFn,
+  opts: { excludeUserId?: number; maxAttempts?: number } = {},
 ): Promise<number> {
   if (event.seriesId === null) return 0
   const db = getDb(ctx)
@@ -89,8 +99,13 @@ export async function autoBookSeriesDate(
     .orderBy(asc(seriesAutoBookings.createdAt), asc(seriesAutoBookings.id))
   let used = await autoBookingsUsed(ctx, event.id)
   let booked = 0
+  let attempts = 0
   for (const sub of pending) {
     if (used >= series.limit) break
+    // ручная запись самого подписчика идёт своим ходом — его не записываем повторно
+    if (sub.userId === opts.excludeUserId) continue
+    if (opts.maxAttempts !== undefined && attempts >= opts.maxAttempts) break
+    attempts += 1
     // уведомления подписчика — только если его запись осталась (точка сохранения не откатилась)
     const notifications: PendingNotification[] = []
     try {
@@ -126,4 +141,48 @@ export async function autoBookSeriesDate(
     booked += 1
   }
   return booked
+}
+
+/**
+ * Подписчик записался на открытую дату сам (30.3.2): дата получает итог без автозаписи, лимит не
+ * расходуется, и «Пропустить» не снимает ручную запись без политики отмены.
+ */
+export async function markSeriesDateBookedManually(
+  ctx: ServiceContext,
+  event: Event,
+  userId: number,
+): Promise<void> {
+  if (event.seriesId === null) return
+  const [sub] = await getDb(ctx)
+    .select({ id: seriesAutoBookings.id })
+    .from(seriesAutoBookings)
+    .where(
+      and(eq(seriesAutoBookings.seriesId, event.seriesId), eq(seriesAutoBookings.userId, userId)),
+    )
+  if (!sub) return
+  await getDb(ctx)
+    .insert(seriesAutoBookingDates)
+    .values({
+      autoBookingId: sub.id,
+      eventId: event.id,
+      state: 'failed',
+      reason: SERIES_AUTO_BOOKING_MANUAL,
+    })
+    .onConflictDoNothing()
+}
+
+/** Обычная отмена автозаписи (30.3.2): строка даты перестаёт быть автозаписью, лимит занят. */
+export async function markSeriesAutoBookingCancelled(
+  ctx: ServiceContext,
+  bookingId: number,
+): Promise<void> {
+  await getDb(ctx)
+    .update(seriesAutoBookingDates)
+    .set({ state: 'failed', reason: SERIES_AUTO_BOOKING_CANCELLED, updatedAt: new Date() })
+    .where(
+      and(
+        eq(seriesAutoBookingDates.bookingId, bookingId),
+        eq(seriesAutoBookingDates.state, 'booked'),
+      ),
+    )
 }

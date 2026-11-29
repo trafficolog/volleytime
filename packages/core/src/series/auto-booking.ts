@@ -24,6 +24,7 @@ import {
 import { AUDIT_ACTIONS } from '../audit/actions'
 import { auditService } from '../audit/service'
 import {
+  SERIES_AUTO_BOOKING_CANCELLED,
   autoBookingsUsed,
   autoBookSeriesDate,
   isSeriesDateOpen,
@@ -347,7 +348,9 @@ export const seriesAutoBookingService = {
           if (booking && booking.status !== 'cancelled') {
             // без штрафа — только пока запись открыта: после закрытия действуют обычные правила
             if (!(await isSeriesDateOpen(tx, event))) throw new SeriesAutoBookingClosedError()
-            await bookingService.cancel(tx, booking.id, { waivePolicy: true })
+            // без политики — только настоящая автозапись; ручная запись на той же строке брони
+            // (после обычной отмены автозаписи) отменяется по обычным правилам
+            await bookingService.cancel(tx, booking.id, { waivePolicy: row.state === 'booked' })
           }
         }
         await db
@@ -365,7 +368,8 @@ export const seriesAutoBookingService = {
         return view(tx, orgId, seriesId)
       }
 
-      if (row && row.state !== 'booked') {
+      // снятая обычной отменой автозапись остаётся итогом даты — «Вернуть» её не повторяет
+      if (row && row.state !== 'booked' && row.reason !== SERIES_AUTO_BOOKING_CANCELLED) {
         await db
           .delete(seriesAutoBookingDates)
           .where(
