@@ -642,6 +642,12 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
             </dl>
           </section>
 
+          <DesktopSeriesAutoBooking
+            v-if="event.seriesId"
+            :org-id="orgId"
+            :series-id="event.seriesId"
+          />
+
           <section
             v-if="showPayments && payments"
             class="vt-card vt-desktop-event-detail__payments"
