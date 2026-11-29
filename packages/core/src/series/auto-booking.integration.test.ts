@@ -16,7 +16,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { addDays, futureMonday } from '../__tests__/series-dates'
 import { bookingService } from '../bookings/service'
+import { excludeMember } from '../members/exclude'
 import { memberService } from '../members/service'
+import { notificationsCommitted } from '../notifier/collect'
+import type { PendingNotification } from '../notifier/types'
 import { organizationService } from '../organizations/service'
 import { planService } from '../subscription-plans/service'
 
@@ -519,5 +522,152 @@ describe('series auto booking (30.3.2)', () => {
     await setLimit(seriesId, 2)
     const p = await player('p')
     expect(await codeOf(skip(p, seriesId, eventIds[0]!))).toBe('series.auto_booking_not_subscribed')
+  })
+
+  it('a refused manual booking still hands over the committed auto booking notifications', async () => {
+    const { seriesId, eventIds } = await createSeries({ price: 1500 }, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 5)
+    const sub = await player('sub')
+    await subscribe(sub, seriesId, 'cash')
+    await open(date)
+    const outsider = await newUser('outsider')
+    const notifications: PendingNotification[] = []
+    const error = await bookingService
+      .book({ userId: outsider, notifications }, orgId, date, { method: 'cash' })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+    expect((error as { code?: string }).code).toBe('booking.event_not_bookable')
+    expect(notificationsCommitted(error)).toBe(true)
+    expect((await bookingOf(date, sub))?.status).toBe('pending_payment')
+    expect(
+      notifications.some((n) => n.userId === sub && n.type === 'booking_pending_payment'),
+    ).toBe(true)
+    expect(
+      notifications.some((n) => n.userId === ownerId && n.type === 'payment_pending_organizer'),
+    ).toBe(true)
+    expect(notifications.some((n) => n.userId === outsider)).toBe(false)
+  })
+
+  it('a refused manual booking without auto bookings commits no notifications', async () => {
+    const { eventIds } = await createSeries({ price: 1500 }, 1)
+    const outsider = await newUser('outsider')
+    const error = await bookingService
+      .book({ userId: outsider, notifications: [] }, orgId, eventIds[0]!, { method: 'cash' })
+      .then(
+        () => null,
+        (e: unknown) => e,
+      )
+    expect(notificationsCommitted(error)).toBe(false)
+  })
+
+  it('return after a player cancellation books the date again within the limit', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await setLimit(seriesId, 1)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    await bookingService.cancel({ userId: p }, (await bookingOf(date, p))!.id)
+    const view = await skip(p, seriesId, date, false)
+    expect(view.dates[0]).toMatchObject({ state: 'booked' })
+    expect((await bookingOf(date, p))?.status).toBe('confirmed')
+  })
+
+  it('return after an admin cancellation books the date again', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await setLimit(seriesId, 1)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    await bookingService.cancel({ userId: ownerId }, (await bookingOf(date, p))!.id, {
+      byAdmin: true,
+    })
+    expect((await skip(p, seriesId, date, false)).dates[0]).toMatchObject({ state: 'booked' })
+    expect((await bookingOf(date, p))?.status).toBe('confirmed')
+  })
+
+  it('return for an excluded member is refused by the booking service and books nothing', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await setLimit(seriesId, 1)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    const [member] = await db
+      .select()
+      .from(organizationMembers)
+      .where(and(eq(organizationMembers.organizationId, orgId), eq(organizationMembers.userId, p)))
+    await excludeMember({ userId: ownerId }, member!.id)
+    expect((await bookingOf(date, p))?.status).toBe('cancelled')
+    const result = await skip(p, seriesId, date, false).then(
+      (v) => v.dates[0]?.state,
+      (e: { code?: string }) => e.code,
+    )
+    expect(result).not.toBe('booked')
+    expect((await bookingOf(date, p))?.status).toBe('cancelled')
+  })
+
+  it('skip then return after a cancellation behaves like return', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await setLimit(seriesId, 1)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    await bookingService.cancel({ userId: p }, (await bookingOf(date, p))!.id)
+    expect((await skip(p, seriesId, date)).dates[0]).toMatchObject({ state: 'skipped' })
+    expect((await skip(p, seriesId, date, false)).dates[0]).toMatchObject({ state: 'booked' })
+    expect((await bookingOf(date, p))?.status).toBe('confirmed')
+  })
+
+  it('a subscriber booked meanwhile by a parallel manual booking gets the auto booking back', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 5)
+    const sub = await player('sub')
+    const rival = await player('rival')
+    await subscribe(sub, seriesId)
+    await open(date)
+    const [, own] = await Promise.all([
+      bookingService.book({ userId: rival }, orgId, date, { method: 'free' }),
+      bookingService.book({ userId: sub }, orgId, date, { method: 'free' }),
+    ])
+    expect(own.status).toBe('confirmed')
+    expect((await bookingsOf(date)).filter((b) => b.userId === sub)).toHaveLength(1)
+    expect(own.id).toBe((await bookingOf(date, sub))!.id)
+    // тот же итог по порядку: чужая запись уже провела автозапись — своя возвращает её же
+    const later = await player('later')
+    await subscribe(later, seriesId)
+    const second = eventIds[0]!
+    expect((await bookingOf(second, later))?.status).toBe('confirmed')
+    const again = await bookingService.book({ userId: later }, orgId, second, { method: 'free' })
+    expect(again.id).toBe((await bookingOf(second, later))!.id)
+  })
+
+  it('a date booked by hand is shown as a manual booking; return keeps it, skip cancels it', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 5)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    await open(date)
+    const manual = await bookingService.book({ userId: p }, orgId, date, { method: 'free' })
+    const expected = {
+      state: 'booked',
+      manual: true,
+      bookingId: manual.id,
+      bookingStatus: 'confirmed',
+    }
+    let view = await seriesAutoBookingService.getMine({ userId: p }, orgId, seriesId)
+    expect(view.dates[0]).toMatchObject(expected)
+    view = await skip(p, seriesId, date, false)
+    expect(view.dates[0]).toMatchObject(expected)
+    expect(await bookingsOf(date)).toHaveLength(1)
+    view = await skip(p, seriesId, date)
+    expect(view.dates[0]).toMatchObject({ state: 'skipped', manual: false })
+    expect((await bookingOf(date, p))?.status).toBe('cancelled')
   })
 })

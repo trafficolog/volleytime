@@ -5,8 +5,10 @@ import {
   closeDb,
   db,
   eq,
+  events,
   organizationMembers,
   organizations,
+  scheduledJobs,
   users,
 } from '@volley-time/db'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -199,5 +201,47 @@ describe('series auto booking API (HTTP integration)', () => {
     )
     expect(missing.status).toBe(404)
     expect((missing.body as Body).data?.code).toBe('series.not_found')
+  })
+
+  it('a refused manual booking still notifies the organizer about the auto booking it made', async () => {
+    const date = eventIds[0]!
+    await db
+      .update(events)
+      .set({ price: 1500, bookingOpensAt: new Date(Date.now() + 3600_000) })
+      .where(eq(events.id, date))
+    await request('PUT', `${base()}/auto-booking-limit`, { user: ownerId, body: { limit: 2 } })
+    const on = await request('PUT', `${base()}/auto-booking`, {
+      user: playerId,
+      body: { method: 'cash' },
+    })
+    expect(on.status, on.text).toBe(200)
+    await db
+      .update(events)
+      .set({ bookingOpensAt: new Date(Date.now() - 60_000) })
+      .where(eq(events.id, date))
+    // своя запись организатора отклонена сервисом (способ оплаты) — после автозаписи подписчика
+    const refused = await request('POST', `/api/organizations/${orgId}/events/${date}/bookings`, {
+      user: organizerId,
+      body: { method: 'free' },
+    })
+    expect(refused.status, refused.text).toBe(422)
+    expect((refused.body as Body).data?.code).toBe('booking.method_not_allowed')
+    const [auto] = await db
+      .select()
+      .from(bookings)
+      .where(and(eq(bookings.eventId, date), eq(bookings.userId, playerId)))
+    expect(auto?.status).toBe('pending_payment')
+    // отправка после ответа (fire-and-forget): ждём задачу журнала уведомлений организатору
+    let jobs: { payload: unknown }[] = []
+    for (let i = 0; i < 30 && jobs.length === 0; i++) {
+      jobs = await db
+        .select()
+        .from(scheduledJobs)
+        .where(
+          and(eq(scheduledJobs.kind, 'payment_pending_organizer'), eq(scheduledJobs.eventId, date)),
+        )
+      if (jobs.length === 0) await new Promise((r) => setTimeout(r, 100))
+    }
+    expect(jobs.map((j) => (j.payload as { userId: number }).userId)).toContain(ownerId)
   })
 })
