@@ -93,7 +93,7 @@ describe('autoBookingRow: честные статусы дат', () => {
 
   it('дата ещё не открыта: «ожидает открытия» с временем открытия и «Пропустить»', () => {
     const row = autoBookingRow(date({ bookingOpensAt: '2027-05-27T07:00:00Z' }), TZ, NOW)
-    expect(row.chip).toEqual({ tone: 'neutral', text: 'ожидает открытия', dot: false })
+    expect(row.chip).toEqual({ tone: 'default', text: 'ожидает открытия', dot: false })
     expect(row.note).toMatch(/^Запись откроется /)
     expect(row.action).toBe('skip')
   })
