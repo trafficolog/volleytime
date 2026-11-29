@@ -419,6 +419,101 @@ describe('series auto booking (30.3.2)', () => {
     ).toBe('series.not_found')
   })
 
+  it('a pending subscriber booking by hand before the scheduler gets exactly one booking', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 10)
+    const sub = await player('sub')
+    const other = await player('other')
+    await subscribe(sub, seriesId)
+    await subscribe(other, seriesId)
+    await open(date)
+    const own = await bookingService.book({ userId: sub }, orgId, date, { method: 'free' })
+    expect(own.status).toBe('confirmed')
+    expect((await bookingsOf(date)).filter((b) => b.userId === sub)).toHaveLength(1)
+    // остальные подписчики при большом лимите записаны тем же проходом
+    expect((await bookingOf(date, other))?.status).toBe('confirmed')
+    // ручная запись снимает подписчика с ожидания: проход ничего не добавляет
+    const view = await seriesAutoBookingService.getMine({ userId: sub }, orgId, seriesId)
+    expect(view.dates[0]?.state).not.toBe('pending')
+    await autoBookOpenSeriesDates(new Date())
+    expect(await bookingsOf(date)).toHaveLength(2)
+  })
+
+  it('a refused manual booking of another player keeps the auto bookings', async () => {
+    const { seriesId, eventIds } = await createSeries({ price: 1500 }, 2)
+    const [first, second] = eventIds as [number, number]
+    await closeUntilLater(first)
+    await closeUntilLater(second)
+    await setLimit(seriesId, 5)
+    const sub = await player('sub')
+    await subscribe(sub, seriesId, 'cash')
+    await open(first)
+    await open(second)
+    const outsider = await newUser('outsider')
+    expect(
+      await codeOf(bookingService.book({ userId: outsider }, orgId, first, { method: 'cash' })),
+    ).toBe('booking.event_not_bookable')
+    expect((await bookingOf(first, sub))?.status).toBe('pending_payment')
+    const rival = await player('rival')
+    expect(
+      await codeOf(bookingService.book({ userId: rival }, orgId, second, { method: 'free' })),
+    ).toBe('booking.method_not_allowed')
+    expect((await bookingOf(second, sub))?.status).toBe('pending_payment')
+  })
+
+  it('a refused manual booking on a full date keeps the auto booking', async () => {
+    const { seriesId, eventIds } = await createSeries({ capacity: 1 }, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 5)
+    const sub = await player('sub')
+    await subscribe(sub, seriesId)
+    await open(date)
+    const rival = await player('rival')
+    await bookingService.book({ userId: rival }, orgId, date, { method: 'free' })
+    // повторная запись того же игрока отклоняется — автозапись остаётся
+    expect(
+      await codeOf(bookingService.book({ userId: rival }, orgId, date, { method: 'free' })),
+    ).toBe('booking.already_booked')
+    expect((await bookingOf(date, sub))?.status).toBe('confirmed')
+  })
+
+  it('skip does not waive the policy for a manual booking that reused the auto booking row', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await setLimit(seriesId, 2)
+    const p = await player('p')
+    await subscribe(p, seriesId)
+    const auto = (await bookingOf(date, p))!
+    await bookingService.cancel({ userId: p }, auto.id)
+    const manual = await bookingService.book({ userId: p }, orgId, date, { method: 'free' })
+    expect(manual.id).toBe(auto.id)
+    await db.update(events).set({ cancellationAllowed: false }).where(eq(events.id, date))
+    expect(await codeOf(skip(p, seriesId, date))).toBe('booking.cancellation_not_allowed')
+    expect((await bookingOf(date, p))?.status).toBe('confirmed')
+  })
+
+  it('a manual booking runs a bounded number of auto bookings; the scheduler does the rest', async () => {
+    const { seriesId, eventIds } = await createSeries({}, 1)
+    const date = eventIds[0]!
+    await closeUntilLater(date)
+    await setLimit(seriesId, 20)
+    const subs: number[] = []
+    for (let i = 0; i < 7; i++) {
+      const id = await player(`s${i}`)
+      await subscribe(id, seriesId)
+      subs.push(id)
+    }
+    await open(date)
+    const rival = await player('rival')
+    await bookingService.book({ userId: rival }, orgId, date, { method: 'free' })
+    expect((await bookingsOf(date)).filter((b) => b.userId !== rival)).toHaveLength(5)
+    expect(await autoBookOpenSeriesDates(new Date())).toBe(2)
+    expect(await bookingsOf(date)).toHaveLength(8)
+  })
+
   it('skip without a subscription is refused', async () => {
     const { seriesId, eventIds } = await createSeries({}, 1)
     await setLimit(seriesId, 2)
