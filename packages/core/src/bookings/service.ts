@@ -260,8 +260,8 @@ export const bookingService = {
     const parsed = BookInput.parse(input)
     const db = getDb(ctx)
     const viaSeries = opts.seriesAutoBooking !== false
+    type BookTx = Parameters<Parameters<typeof db.transaction>[0]>[0]
     const outcome = await db.transaction(async (tx) => {
-      const outerTx = tx
       // Read pricing only after the shared event lock: a mode edit may have just committed.
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${eventId})`)
       const txCtx = { ...ctx, db: tx }
@@ -292,7 +292,7 @@ export const bookingService = {
           { excludeUserId: ctx.userId, maxAttempts: SERIES_AUTO_BOOK_INLINE_MAX },
         )
       }
-      const own = async (tx: typeof outerTx): Promise<Booking> => {
+      const own = async (tx: BookTx): Promise<Booking> => {
         const txCtx = { ...ctx, db: tx }
         if (event.priceMode === 'split' && !['cash', 'transfer'].includes(parsed.method)) {
           throw new BookingMethodNotAllowedError(parsed.method)
