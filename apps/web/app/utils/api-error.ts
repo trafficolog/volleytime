@@ -78,6 +78,10 @@ const CODE_MESSAGES: Record<string, string> = {
   'series.from_in_past':
     'Прошедшие даты серии отменить нельзя: выберите сегодняшнюю или будущую дату',
   'series.not_found': 'Серия не найдена',
+  'series.auto_booking_disabled': 'Организатор выключил автозапись для этой серии',
+  'series.auto_booking_not_subscribed': 'Вы не подписаны на автозапись этой серии',
+  'series.auto_booking_closed': 'Запись на эту дату уже закрыта: пропустить без штрафа нельзя',
+  'subscription.not_found': 'Абонемент не найден: выберите другой способ оплаты',
   'event.booking_opens_after_close':
     'Запись закрывается раньше, чем открывается: выберите более раннее открытие записи или меньшее время «Запись закрывается»',
   'event.booking_opens_in_past': 'Время открытия записи должно быть в будущем',

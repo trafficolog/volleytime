@@ -560,3 +560,19 @@ describe('roster player level chip (20.4.10)', () => {
     expect(rosterSection()).not.toContain('В')
   })
 })
+
+describe('автозапись на серию (M-30, 30.3.2)', () => {
+  const autoLink = () => wrapper!.find('a[href="/m/orgs/30/events/71/auto-booking"]')
+
+  it('событие серии ведёт на экран автозаписи', async () => {
+    Object.assign(data.value.event, { seriesId: 9, seriesDate: '2027-10-03' })
+    wrapper = await render()
+    expect(autoLink().exists()).toBe(true)
+    expect(autoLink().text()).toContain('Автозапись на серию')
+  })
+
+  it('разовое событие ссылки не показывает', async () => {
+    wrapper = await render()
+    expect(autoLink().exists()).toBe(false)
+  })
+})
