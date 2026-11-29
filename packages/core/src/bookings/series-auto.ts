@@ -8,6 +8,7 @@ import {
   seriesAutoBookings,
   sql,
   type Booking,
+  type DbOrTx,
   type Event,
 } from '@volley-time/db'
 
@@ -26,7 +27,7 @@ const DOMAIN_CODE = /^[a-z_]+\.[a-z_.]+$/
 /** Сколько подписчиков ручная запись обрабатывает синхронно; остальных — проход планировщика. */
 export const SERIES_AUTO_BOOK_INLINE_MAX = 5
 
-/** Автозапись снята обычной отменой: строка даты остаётся в лимите, но больше не автозапись. */
+/** Автозапись снята обычной отменой: строка даты в лимите и не автозапись, пока игрок не нажмёт «Вернуть». */
 export const SERIES_AUTO_BOOKING_CANCELLED = 'series.auto_booking_cancelled'
 
 /** Подписчик записался на дату сам: автозапись на неё не выполняется. */
@@ -171,7 +172,7 @@ export async function markSeriesDateBookedManually(
     .onConflictDoNothing()
 }
 
-/** Обычная отмена автозаписи (30.3.2): строка даты перестаёт быть автозаписью, лимит занят. */
+/** Обычная отмена автозаписи (30.3.2): строка даты перестаёт быть автозаписью; «Вернуть» её освобождает. */
 export async function markSeriesAutoBookingCancelled(
   ctx: ServiceContext,
   bookingId: number,
@@ -185,4 +186,18 @@ export async function markSeriesAutoBookingCancelled(
         eq(seriesAutoBookingDates.state, 'booked'),
       ),
     )
+}
+
+/** Бронь создана автозаписью серии и остаётся ею (итог `booked`, 30.3.2). */
+export async function isSeriesAutoBooking(db: DbOrTx, bookingId: number): Promise<boolean> {
+  const [row] = await db
+    .select({ id: seriesAutoBookingDates.bookingId })
+    .from(seriesAutoBookingDates)
+    .where(
+      and(
+        eq(seriesAutoBookingDates.bookingId, bookingId),
+        eq(seriesAutoBookingDates.state, 'booked'),
+      ),
+    )
+  return row !== undefined
 }

@@ -15,6 +15,22 @@ export function collectNotification(ctx: ServiceContext, n: PendingNotification)
   ctx.notifications?.push(n)
 }
 
+const COMMITTED = Symbol.for('volley-time.notificationsCommitted')
+
+/**
+ * Ошибка вернулась после коммита части работы (30.3.2: отказ своей записи после автозаписей
+ * подписчиков): собранные в коллектор уведомления зафиксированы и должны уйти, хотя вызов упал.
+ */
+export function markNotificationsCommitted(error: unknown): void {
+  if (error !== null && typeof error === 'object')
+    Object.defineProperty(error, COMMITTED, { value: true, enumerable: false })
+}
+
+/** Ошибка помечена `markNotificationsCommitted`: коллектор содержит только зафиксированное. */
+export function notificationsCommitted(error: unknown): boolean {
+  return error !== null && typeof error === 'object' && COMMITTED in error
+}
+
 /** Создать пустой коллектор (вызывается в endpoint перед вызовом сервиса). */
 export function createNotificationCollector(): PendingNotification[] {
   return []

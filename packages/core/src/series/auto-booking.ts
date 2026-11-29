@@ -11,6 +11,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   or,
   seriesAutoBookingDates,
   seriesAutoBookings,
@@ -24,7 +25,6 @@ import {
 import { AUDIT_ACTIONS } from '../audit/actions'
 import { auditService } from '../audit/service'
 import {
-  SERIES_AUTO_BOOKING_CANCELLED,
   autoBookingsUsed,
   autoBookSeriesDate,
   isSeriesDateOpen,
@@ -64,13 +64,21 @@ export interface AutoBookingDateView {
   bookingOpensAt: Date | null
   eventStatus: Event['status']
   state: AutoBookingDateState
-  /** Запись, созданная автозаписью (у пропущенной после записи — снятая). */
+  /**
+   * Запись игрока на дату: созданная автозаписью (у пропущенной после записи — снятая) или, при
+   * `manual`, его собственная действующая запись.
+   */
   bookingId: number | null
   bookingStatus: Booking['status'] | null
   /** Код отказа сервиса записи у `failed`. */
   reason: string | null
   /** Дата открыта, а лимит автозаписей уже исчерпан: остаётся обычная запись. */
   limitReached: boolean
+  /**
+   * Игрок записан на дату не автозаписью (сам или после отмены автозаписи): `state` — `booked`.
+   * «Вернуть» её не меняет, «Пропустить» отменяет по обычным правилам отмены.
+   */
+  manual: boolean
 }
 
 /** Автозапись серии глазами игрока (GET/PUT/DELETE …/series/{id}/auto-booking, 30.3.2). */
@@ -128,6 +136,22 @@ async function upcomingDates(ctx: ServiceContext, seriesId: number) {
 }
 
 /** Advisory-lock дат в порядке `(series_date, id)` — тот же порядок, что у правок и отмены серии. */
+/** Действующие (не отменённые) записи игрока на даты: eventId → запись. */
+async function activeBookingsOf(ctx: ServiceContext, eventIds: number[]) {
+  if (eventIds.length === 0) return new Map<number, Booking>()
+  const rows = await getDb(ctx)
+    .select()
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.userId, ctx.userId),
+        inArray(bookings.eventId, eventIds),
+        ne(bookings.status, 'cancelled'),
+      ),
+    )
+  return new Map(rows.map((b) => [b.eventId, b]))
+}
+
 async function lockEvents(ctx: ServiceContext, rows: readonly { id: number }[]) {
   for (const row of rows) await getDb(ctx).execute(sql`SELECT pg_advisory_xact_lock(${row.id})`)
 }
@@ -164,9 +188,18 @@ async function view(
           )
       : []
   const byEvent = new Map(rows.map((r) => [r.eventId, r]))
+  const active = sub
+    ? await activeBookingsOf(
+        ctx,
+        dates.map((d) => d.id),
+      )
+    : new Map<number, Booking>()
   const out: AutoBookingDateView[] = []
   for (const d of dates) {
     const row = byEvent.get(d.id)
+    const mine = active.get(d.id)
+    // действующая запись не автозаписью — дата показывается как записанная игроком
+    const manual = mine !== undefined && !(row?.state === 'booked' && row.bookingId === mine.id)
     const limitReached =
       !row &&
       series.limit !== null &&
@@ -178,11 +211,12 @@ async function view(
       startsAt: d.startsAt,
       bookingOpensAt: d.bookingOpensAt,
       eventStatus: d.status,
-      state: (row?.state as AutoBookingDateState | undefined) ?? 'pending',
-      bookingId: row?.bookingId ?? null,
-      bookingStatus: row?.bookingStatus ?? null,
-      reason: row?.reason ?? null,
-      limitReached,
+      state: manual ? 'booked' : ((row?.state as AutoBookingDateState | undefined) ?? 'pending'),
+      bookingId: manual ? mine.id : (row?.bookingId ?? null),
+      bookingStatus: manual ? mine.status : (row?.bookingStatus ?? null),
+      reason: manual ? null : (row?.reason ?? null),
+      limitReached: !manual && limitReached,
+      manual,
     })
   }
   return {
@@ -302,8 +336,10 @@ export const seriesAutoBookingService = {
    * «Пропустить» (`skipped: true`) / «Вернуть» дату серии. Пропуск до открытия — дата не
    * обрабатывается; после автозаписи — запись снимается без штрафа (`waivePolicy`: без запрета
    * отмены и срока группы; неоплаченные места отменяются, занятия абонемента возвращаются), пока
-   * запись на дату не закрыта, иначе `series.auto_booking_closed`. «Вернуть» снимает пропуск или
-   * отказ: открытая дата записывается сразу (в порядке подписчиков и в пределах лимита).
+   * запись на дату не закрыта, иначе `series.auto_booking_closed`; собственная запись игрока
+   * отменяется по обычным правилам. «Вернуть» снимает пропуск, отказ или обычную отмену автозаписи:
+   * открытая дата записывается сразу (в порядке подписчиков и в пределах лимита); если игрок уже
+   * записан — ничего не меняется.
    */
   async setDateSkipped(
     ctx: ServiceContext,
@@ -341,17 +377,16 @@ export const seriesAutoBookingService = {
           ),
         )
 
+      const mine = (await activeBookingsOf(tx, [event.id])).get(event.id)
+
       if (data.skipped) {
-        if (row?.state === 'skipped') return view(tx, orgId, seriesId)
-        if (row?.bookingId) {
-          const [booking] = await db.select().from(bookings).where(eq(bookings.id, row.bookingId))
-          if (booking && booking.status !== 'cancelled') {
-            // без штрафа — только пока запись открыта: после закрытия действуют обычные правила
-            if (!(await isSeriesDateOpen(tx, event))) throw new SeriesAutoBookingClosedError()
-            // без политики — только настоящая автозапись; ручная запись на той же строке брони
-            // (после обычной отмены автозаписи) отменяется по обычным правилам
-            await bookingService.cancel(tx, booking.id, { waivePolicy: row.state === 'booked' })
-          }
+        if (row?.state === 'skipped' && !mine) return view(tx, orgId, seriesId)
+        if (mine) {
+          // без политики — только настоящая автозапись и только пока запись открыта; запись игрока
+          // (сам или после обычной отмены автозаписи) отменяется по обычным правилам
+          const auto = row?.state === 'booked' && row.bookingId === mine.id
+          if (auto && !(await isSeriesDateOpen(tx, event))) throw new SeriesAutoBookingClosedError()
+          await bookingService.cancel(tx, mine.id, { waivePolicy: auto })
         }
         await db
           .insert(seriesAutoBookingDates)
@@ -368,8 +403,12 @@ export const seriesAutoBookingService = {
         return view(tx, orgId, seriesId)
       }
 
-      // снятая обычной отменой автозапись остаётся итогом даты — «Вернуть» её не повторяет
-      if (row && row.state !== 'booked' && row.reason !== SERIES_AUTO_BOOKING_CANCELLED) {
+      // игрок уже записан (автозаписью или сам) — «Вернуть» ничего не меняет
+      if (mine) return view(tx, orgId, seriesId)
+      // пропуск, отказ или отмена автозаписи (решение владельца 2026-11-29, п. 2): строка лимита
+      // освобождается, и дата записывается заново обычным сервисом записи в пределах лимита — все
+      // его проверки (членство, блокировка, места) действуют
+      if (row) {
         await db
           .delete(seriesAutoBookingDates)
           .where(

@@ -26,7 +26,8 @@ import { auditService } from '../audit/service'
 import { isBookingClosedBySchedule } from '../events/booking-close'
 import { EventNotFoundError } from '../events/errors'
 import { consumeEventInvite } from '../invites/event-invites'
-import { collectNotification } from '../notifier/collect'
+import { collectNotification, markNotificationsCommitted } from '../notifier/collect'
+import type { PendingNotification } from '../notifier/types'
 import {
   paidSeatsOf,
   syncPendingPaymentsFeed,
@@ -79,6 +80,7 @@ import {
 import { inQueueSql, OCCUPYING_STATUSES } from './seats'
 import {
   autoBookSeriesDate,
+  isSeriesAutoBooking,
   markSeriesAutoBookingCancelled,
   markSeriesDateBookedManually,
   SERIES_AUTO_BOOK_INLINE_MAX,
@@ -292,7 +294,8 @@ export const bookingService = {
           { excludeUserId: ctx.userId, maxAttempts: SERIES_AUTO_BOOK_INLINE_MAX },
         )
       }
-      const own = async (tx: BookTx): Promise<Booking> => {
+      // свой контекст записи: уведомления своей записи — в отдельный буфер, сливаемый при успехе
+      const own = async (tx: BookTx, ctx: ServiceContext): Promise<Booking> => {
         const txCtx = { ...ctx, db: tx }
         if (event.priceMode === 'split' && !['cash', 'transfer'].includes(parsed.method)) {
           throw new BookingMethodNotAllowedError(parsed.method)
@@ -324,7 +327,12 @@ export const bookingService = {
         const existing = await tx.query.bookings.findFirst({
           where: and(eq(bookings.eventId, eventId), eq(bookings.userId, ctx.userId)),
         })
-        if (existing && existing.status !== 'cancelled') throw new AlreadyBookedError()
+        if (existing && existing.status !== 'cancelled') {
+          // подписчика уже записала автозапись (чужая запись или планировщик под тем же lock) —
+          // запись есть, повторный запрос получает её же (30.3.2)
+          if (viaSeries && (await isSeriesAutoBooking(tx, existing.id))) return existing
+          throw new AlreadyBookedError()
+        }
         if (existing?.allocatedAmount != null)
           throw new EventNotBookableError('allocation is final')
 
@@ -490,9 +498,15 @@ export const bookingService = {
         }
         return result
       }
-      if (autoBooked === 0) return { booking: await own(tx) }
+      if (autoBooked === 0) return { booking: await own(tx, ctx) }
+      // уведомления своей записи — только если её точка сохранения не откатилась
+      const ownNotifications: PendingNotification[] = []
       try {
-        return { booking: await tx.transaction(own) }
+        const booking = await tx.transaction((sp) =>
+          own(sp, { ...ctx, notifications: ctx.notifications ? ownNotifications : undefined }),
+        )
+        ctx.notifications?.push(...ownNotifications)
+        return { booking }
       } catch (error) {
         const code = (error as { code?: unknown }).code
         // только доменный отказ записи; сбой БД откатывает всё
@@ -500,7 +514,11 @@ export const bookingService = {
         return { error }
       }
     })
-    if ('error' in outcome) throw outcome.error
+    if ('error' in outcome) {
+      // автозаписи зафиксированы: их уведомления в коллекторе уходят и при отказе своей записи
+      markNotificationsCommitted(outcome.error)
+      throw outcome.error
+    }
     return outcome.booking
   },
 
