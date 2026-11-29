@@ -68,6 +68,7 @@ import {
   revokeBookingOffers,
 } from './offers'
 import { queuePositionsOf } from './queue-position'
+import { autoBookSeriesDate } from './series-auto'
 import {
   AttendanceInput,
   BookInput,
@@ -240,8 +241,17 @@ export const bookingService = {
    * Мест нет → waitlisted на все места. Свободных меньше, чем просили → 409 `booking.not_enough_seats`,
    * если игрок явно не согласился на очередь (`allowWaitlist`): тогда часть в основу, часть в очередь.
    * Advisory-lock события + unique(event,user) защищают от гонок (5.3.5, 5.13.7).
+   * Дата серии с автозаписью (30.3.2): под тем же lock до своей записи сначала записываются
+   * подписчики серии — они идут раньше общей очереди. `opts.seriesAutoBooking: false` — запись
+   * самой автозаписи (подписчик), без повторного прохода.
    */
-  async book(ctx: ServiceContext, orgId: number, eventId: number, input: Input): Promise<Booking> {
+  async book(
+    ctx: ServiceContext,
+    orgId: number,
+    eventId: number,
+    input: Input,
+    opts: { seriesAutoBooking?: boolean } = {},
+  ): Promise<Booking> {
     const parsed = BookInput.parse(input)
     const db = getDb(ctx)
 
@@ -263,6 +273,12 @@ export const bookingService = {
       if (await isBookingClosedBySchedule(tx, event))
         throw new EventNotBookableError('booking closed')
       if (event.pricingSettledAt) throw new EventNotBookableError('pricing already settled')
+      // автозапись на серию (30.3.2): подписчики — раньше общей очереди, тем же сервисом записи
+      if (event.seriesId !== null && opts.seriesAutoBooking !== false) {
+        await autoBookSeriesDate(txCtx, event, (c, i) =>
+          bookingService.book(c, orgId, eventId, i, { seriesAutoBooking: false }),
+        )
+      }
       if (event.priceMode === 'split' && !['cash', 'transfer'].includes(parsed.method)) {
         throw new BookingMethodNotAllowedError(parsed.method)
       }
@@ -903,11 +919,13 @@ export const bookingService = {
    * Отменить бронь целиком. Восстанавливает занятия абонемента (по месту), отменяет неоплаченные
    * платежи мест и освобождает оплаченные без возврата (D-14), продвигает очередь.
    * self или byAdmin. Deadline действует только для self (admin bypass).
+   * `waivePolicy` — «Пропустить» дату автозаписи на серию (30.3.2): игрок снимает свою автозапись
+   * без запрета отмены и срока группы (без штрафа); деньги — как при любой отмене.
    */
   async cancel(
     ctx: ServiceContext,
     bookingId: number,
-    opts: { byAdmin?: boolean; subscriptionSeats?: number } = {},
+    opts: { byAdmin?: boolean; subscriptionSeats?: number; waivePolicy?: boolean } = {},
   ): Promise<{ booking: Booking; promoted: Booking | null }> {
     const db = getDb(ctx)
     return db.transaction(async (tx) => {
@@ -932,7 +950,8 @@ export const bookingService = {
       }
 
       // политика группы (снимок D-02): запрет отмены игроком — до проверок посещения (порядок R0.7)
-      if (isSelf && !opts.byAdmin && !event.cancellationAllowed) {
+      const bypassPolicy = !!opts.byAdmin || (isSelf && !!opts.waivePolicy)
+      if (isSelf && !bypassPolicy && !event.cancellationAllowed) {
         throw new BookingCancellationNotAllowedError()
       }
 
@@ -945,7 +964,7 @@ export const bookingService = {
       }
 
       // политика группы (снимок D-02) и срок: только для игрока; организатор отменяет всегда
-      if (isSelf && !opts.byAdmin) assertSelfCancellable(event) // срок отмены
+      if (isSelf && !bypassPolicy) assertSelfCancellable(event) // срок отмены
 
       const freedSlot = booking.status === 'confirmed' || booking.status === 'pending_payment'
 
@@ -996,7 +1015,11 @@ export const bookingService = {
             seats: booking.seats,
             waitlistSeats: booking.waitlistSeats,
           },
-          newValue: { status: 'cancelled', byAdmin: !!opts.byAdmin },
+          newValue: {
+            status: 'cancelled',
+            byAdmin: !!opts.byAdmin,
+            ...(opts.waivePolicy ? { seriesAutoSkip: true } : {}),
+          },
         },
       )
 
