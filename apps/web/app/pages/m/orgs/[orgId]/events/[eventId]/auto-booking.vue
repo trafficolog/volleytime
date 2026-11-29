@@ -44,12 +44,15 @@ const { data: orgData } = await useFetch<{ organization: { subscriptionsEnabled?
   { key: () => `auto-booking-org-${orgId.value}` },
 )
 const ev = computed(() =>
-  eventData.value?.event.id === eventId.value && eventData.value.event.organizationId === orgId.value
+  eventData.value?.event.id === eventId.value &&
+  eventData.value.event.organizationId === orgId.value
     ? eventData.value.event
     : null,
 )
 const seriesId = computed(() => ev.value?.seriesId ?? null)
-const base = computed(() => `/api/organizations/${orgId.value}/series/${seriesId.value}/auto-booking`)
+const base = computed(
+  () => `/api/organizations/${orgId.value}/series/${seriesId.value}/auto-booking`,
+)
 
 const {
   data: fetched,
@@ -150,7 +153,9 @@ async function openSheet() {
     }
   }
   const current = currentOptionId()
-  chosen.value = options.value.some((o) => o.id === current) ? current : (options.value[0]?.id ?? '')
+  chosen.value = options.value.some((o) => o.id === current)
+    ? current
+    : (options.value[0]?.id ?? '')
   sheetOpen.value = true
 }
 
@@ -176,21 +181,22 @@ async function onToggle(next: boolean) {
 }
 
 async function setSkipped(targetEventId: number, skipped: boolean) {
-  await guarded(async () => {
-    state.value = await $fetch<MyAutoBooking>(`${base.value}/skip`, {
-      method: 'POST',
-      body: { eventId: targetEventId, skipped },
-    })
-  }, skipped ? 'Не удалось пропустить дату' : 'Не удалось вернуть дату')
+  await guarded(
+    async () => {
+      state.value = await $fetch<MyAutoBooking>(`${base.value}/skip`, {
+        method: 'POST',
+        body: { eventId: targetEventId, skipped },
+      })
+    },
+    skipped ? 'Не удалось пропустить дату' : 'Не удалось вернуть дату',
+  )
 }
 
 const toggleModel = computed({
   get: () => subscribed.value,
   set: (next: boolean) => void onToggle(next),
 })
-const canToggle = computed(
-  () => !busy.value && (subscribed.value || view.value?.enabled === true),
-)
+const canToggle = computed(() => !busy.value && (subscribed.value || view.value?.enabled === true))
 const loadFailed = computed(() => !!eventError.value || !!autoError.value)
 const pending = computed(() => eventPending.value || autoPending.value)
 async function retry() {
@@ -241,7 +247,9 @@ async function retry() {
         <section class="vt-card p-3.5 flex items-center gap-3" aria-label="Способ оплаты">
           <div class="flex-1 min-w-0">
             <div class="vt-cap text-vt-mute-2">Оплата</div>
-            <div class="text-sm font-semibold mt-1">{{ methodLabel(view.subscription.method) }}</div>
+            <div class="text-sm font-semibold mt-1">
+              {{ methodLabel(view.subscription.method) }}
+            </div>
           </div>
           <button
             type="button"
@@ -297,9 +305,7 @@ async function retry() {
             </button>
           </li>
         </ul>
-        <p v-else class="vt-card p-4 text-sm text-vt-mute-2">
-          Ближайших дат серии пока нет.
-        </p>
+        <p v-else class="vt-card p-4 text-sm text-vt-mute-2">Ближайших дат серии пока нет.</p>
       </template>
 
       <p v-if="actionError" class="text-sm text-vt-rose-ink" role="alert">{{ actionError }}</p>

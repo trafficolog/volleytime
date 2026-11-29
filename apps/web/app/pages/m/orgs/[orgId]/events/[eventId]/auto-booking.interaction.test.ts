@@ -1,16 +1,7 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  computed,
-  defineComponent,
-  h,
-  onUnmounted,
-  reactive,
-  ref,
-  Suspense,
-  watch,
-} from 'vue'
+import { computed, defineComponent, h, onUnmounted, reactive, ref, Suspense, watch } from 'vue'
 
 import Page from './auto-booking.vue'
 
