@@ -68,7 +68,6 @@ import {
   revokeBookingOffers,
 } from './offers'
 import { queuePositionsOf } from './queue-position'
-import { autoBookSeriesDate } from './series-auto'
 import {
   AttendanceInput,
   BookInput,
@@ -78,6 +77,7 @@ import {
   type ChangeSeatsInput as ChangeSeats,
 } from './schemas'
 import { inQueueSql, OCCUPYING_STATUSES } from './seats'
+import { autoBookSeriesDate } from './series-auto'
 
 export interface EventBookingRow {
   id: number
