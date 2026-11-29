@@ -1,3 +1,4 @@
+import { attendanceService } from '../bookings/attendance'
 import { expireDueOffers, offerFreeSeatsSweep } from '../bookings/offers'
 import { closeDueEvents, type CloseSummary } from '../events/auto-close'
 import { purgeExpiredFeatureEvents } from '../feature-analytics/service'
@@ -22,7 +23,7 @@ export interface TickSummary {
  * Один проход планировщика (20.3.1). Все переходы выводятся из состояния БД на момент `now`, поэтому
  * проход переживает перезапуск (расписание не хранится отдельно и не теряется), повторный и
  * параллельный проходы идемпотентны. Порядок: автозапись на серию (30.3.2) → истечение предложений → закрытие записи (и фиксация
- * split) → постановка «запись открыта» и напоминаний → доставка журнала → очистка журнала старше
+ * split) → постановка «запись открыта» и напоминаний → автоматический no-show → доставка журнала → очистка журнала старше
  * 90 дней. Сбой шага не останавливает остальные.
  */
 export async function runSchedulerTick(
@@ -62,6 +63,10 @@ export async function runSchedulerTick(
   })
   await step('notify.reminders', async () => {
     summary.enqueued += await enqueueReminders(now)
+  })
+  // автоматический no-show (30.2.1): записи, не отмеченные через 24 ч после начала события
+  await step('attendance.auto_no_show', async () => {
+    await attendanceService.autoMarkNoShows(now)
   })
   // передачи владения (21.2.17): истёкшие ссылки закрываются с записью в журнале
   await step('ownership_transfers.expire', async () => {

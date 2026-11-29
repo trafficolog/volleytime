@@ -95,3 +95,18 @@ export class WaitlistOfferExpiredError extends BookingError {
     super('waitlist_offer.expired', 'Waitlist offer has expired')
   }
 }
+/** Окно отметки посещаемости (30.2.1): после +24 ч от начала — только владелец и организатор. */
+export class AttendanceWindowClosedError extends BookingError {
+  constructor() {
+    super(
+      'booking.attendance_window_closed',
+      'Attendance window is closed: only the owner or an organizer can mark after 24 hours',
+    )
+  }
+}
+/** «Пришёл без записи» (30.2.1) — только активный участник группы. */
+export class WalkInNotMemberError extends BookingError {
+  constructor() {
+    super('booking.walk_in_not_member', 'Walk-in is allowed only for an active group member')
+  }
+}

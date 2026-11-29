@@ -81,6 +81,8 @@ export const AUDIT_ACTIONS = {
   BOOKING_PROMOTED: 'booking.promoted',
   BOOKING_SEATS_CHANGED: 'booking.seats_changed',
   BOOKING_ATTENDANCE_MARKED: 'booking.attendance_marked',
+  /** Событие посещаемости (30.2.1): читают уведомления P-09 и гипотезы. */
+  ATTENDANCE_SAVED: 'attendance.saved',
   SUBSCRIPTION_PURCHASED: 'subscription.purchased',
   SUBSCRIPTION_ACTIVATED: 'subscription.activated',
   PLAN_CREATED: 'plan.created',

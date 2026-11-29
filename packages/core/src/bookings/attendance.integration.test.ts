@@ -12,7 +12,7 @@ import {
   payments,
   users,
 } from '@volley-time/db'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { eventService } from '../events/service'
 import { memberService } from '../members/service'
@@ -27,6 +27,7 @@ import {
   AttendanceWindowClosedError,
   BookingNotFoundError,
   EventNotBookableError,
+  MultiSeatDisabledError,
   WalkInNotMemberError,
 } from './errors'
 import { bookingService } from './service'
@@ -90,6 +91,7 @@ const coach = { manager: false }
 
 describe('attendanceService (integration, 30.2.1)', () => {
   beforeEach(async () => {
+    vi.stubEnv('EVENT_MULTI_SEAT_ENABLED', 'true')
     await db.delete(organizations)
     await db.delete(users)
     ownerId = await newUser('o')
@@ -99,6 +101,10 @@ describe('attendanceService (integration, 30.2.1)', () => {
       { userId: ownerId },
       { organizationId: orgId, userId: organizerId, role: 'organizer' },
     )
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   afterAll(async () => {
@@ -378,6 +384,23 @@ describe('attendanceService (integration, 30.2.1)', () => {
         source: 'manual',
         marks: [{ userId: w, status: 'attended', source: 'walk_in', previous: null }],
       })
+    })
+
+    it('several walk-in seats need the multi-seat capability', async () => {
+      vi.stubEnv('EVENT_MULTI_SEAT_ENABLED', 'false')
+      const ev = await makeEvent()
+      const w = await newPlayer()
+      await startedAgo(ev.id, 1)
+      await expect(
+        attendanceService.save(
+          { userId: ownerId },
+          orgId,
+          ev.id,
+          { walkIns: [{ userId: w, seats: 2 }] },
+          manager,
+        ),
+      ).rejects.toThrow(MultiSeatDisabledError)
+      expect(await db.select().from(bookings).where(eq(bookings.eventId, ev.id))).toHaveLength(0)
     })
 
     it('converts a waitlisted booking and restores a cancelled one', async () => {

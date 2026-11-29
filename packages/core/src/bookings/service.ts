@@ -42,9 +42,9 @@ import { getDb, inTransaction, type ServiceContext } from '../shared/context'
 import { NoActiveSubscriptionError, NotEnoughSessionsError } from '../subscriptions/errors'
 import { subscriptionService } from '../subscriptions/service'
 
+import { attendanceService } from './attendance'
 import {
   AlreadyBookedError,
-  AttendanceTooEarlyError,
   BookingMethodNotAllowedError,
   BookingNotCancellableError,
   BookingCancellationNotAllowedError,
@@ -897,7 +897,8 @@ export const bookingService = {
 
   /**
    * Отметить посещаемость пачкой (Task 5.13.4): все брони должны принадлежать событию
-   * этой организации; отметка — только после начала события; одна транзакция.
+   * этой организации; отметка — только после начала события; одна транзакция. С 30.2.1 —
+   * через `attendanceService.save` (места, автор, `attendance.saved`); журнал 5.13.12 сохранён.
    */
   async bulkAttendance(
     ctx: ServiceContext,
@@ -907,53 +908,18 @@ export const bookingService = {
   ): Promise<number> {
     const marks = AttendanceInput.parse(input)
     return inTransaction(ctx, async (tx) => {
-      const db = getDb(tx)
-      await db.execute(sql`SELECT pg_advisory_xact_lock(${eventId})`)
-      const event = await db.query.events.findFirst({
-        where: and(eq(events.id, eventId), eq(events.organizationId, orgId)),
-      })
-      if (!event) throw new EventNotFoundError(eventId)
-      if (event.status === 'cancelled') throw new EventNotBookableError('cancelled')
-      if (event.priceMode === 'split' && !event.pricingSettledAt)
-        throw new EventNotBookableError('pricing not settled')
-      if (event.startsAt > new Date()) throw new AttendanceTooEarlyError()
-
-      const ids = [...new Set(marks.map((m) => m.bookingId))]
-      const rows = await db
-        .select({ id: bookings.id, status: bookings.status, paymentStatus: payments.status })
-        .from(bookings)
-        .leftJoin(
-          payments,
-          and(eq(payments.id, bookings.paymentId), eq(payments.bookingId, bookings.id)),
-        )
-        .where(
-          and(
-            inArray(bookings.id, ids),
-            eq(bookings.eventId, eventId),
-            eq(bookings.organizationId, orgId),
-          ),
-        )
-      if (rows.length !== ids.length) throw new BookingNotFoundError(ids.join(','))
-      const notMarkable = rows.find(
-        (r) =>
-          !['confirmed', 'attended', 'no_show'].includes(r.status) ||
-          (event.priceMode === 'split' && r.paymentStatus !== 'succeeded'),
-      )
-      if (notMarkable) {
-        throw new EventNotBookableError('cannot mark attendance for this booking')
-      }
-
-      for (const m of marks) {
-        await db
-          .update(bookings)
-          // очередная часть мест после начала события уже не продвигается
-          .set({
+      const { saved } = await attendanceService.save(
+        tx,
+        orgId,
+        eventId,
+        {
+          marks: marks.map((m) => ({
+            bookingId: m.bookingId,
             status: m.attended ? 'attended' : 'no_show',
-            waitlistSeats: 0,
-            updatedAt: new Date(),
-          })
-          .where(eq(bookings.id, m.bookingId))
-      }
+          })),
+        },
+        { manager: true },
+      )
       await auditService.record(tx, {
         organizationId: orgId,
         action: AUDIT_ACTIONS.BOOKING_ATTENDANCE_MARKED,
@@ -961,7 +927,7 @@ export const bookingService = {
         entityId: eventId,
         newValue: { marks },
       })
-      return marks.length
+      return saved
     })
   },
 
