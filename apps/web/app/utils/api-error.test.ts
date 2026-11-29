@@ -32,3 +32,13 @@ describe('apiErrorMessage: отмена записи (19.2.2, 20.4.8)', () => {
     expect(message).not.toBe('fallback')
   })
 })
+
+describe('apiErrorMessage: автозапись на серию (30.3.2)', () => {
+  it.each([
+    ['series.auto_booking_disabled', 'выключил автозапись'],
+    ['series.auto_booking_not_subscribed', 'не подписаны'],
+    ['series.auto_booking_closed', 'уже закрыта'],
+  ])('%s has a clear Russian message', (code, part) => {
+    expect(apiErrorMessage(apiError(code), 'fallback')).toContain(part)
+  })
+})

@@ -1151,6 +1151,24 @@ async function reduceMySeats(kept: number) {
         </div>
       </section>
 
+      <NuxtLink
+        v-if="ev.seriesId && access === 'active' && ev.status !== 'cancelled'"
+        :to="`/m/orgs/${orgId}/events/${ev.id}/auto-booking`"
+        class="block"
+        data-auto-booking-link
+      >
+        <div class="vt-card flex items-center gap-3 p-3.5">
+          <VtIcon name="calendar" :size="16" class="shrink-0" />
+          <span class="flex-1 min-w-0">
+            <span class="block text-sm font-semibold">Автозапись на серию</span>
+            <span class="block text-xs text-vt-mute-2 mt-0.5"
+              >Записывать меня на каждую дату автоматически</span
+            >
+          </span>
+          <VtIcon name="chevron-r" :size="14" class="shrink-0" />
+        </div>
+      </NuxtLink>
+
       <PlayerInviteCard
         v-if="gate.show && gate.state && inviteAccess"
         part="card"

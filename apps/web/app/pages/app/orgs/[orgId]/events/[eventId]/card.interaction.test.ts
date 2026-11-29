@@ -130,6 +130,10 @@ async function render() {
           VtAlert,
           VtChip,
           VtIcon,
+          DesktopSeriesAutoBooking: {
+            props: ['orgId', 'seriesId'],
+            template: '<div data-series-auto :data-org="orgId" :data-series="seriesId" />',
+          },
           VtSeatsMini: SeatsMini,
           VtStateChip: StateChip,
         },
@@ -436,5 +440,21 @@ describe('W-05: отмена события', () => {
     expect(posts()).toHaveLength(0)
     expect(document.body.querySelector('[role="alertdialog"]')).toBeNull()
     wrapper.unmount()
+  })
+})
+
+describe('M-30: автозапись серии в карточке события', () => {
+  it('событие серии показывает настройки автозаписи своей серии', async () => {
+    current = splitEvent({ seriesId: 9 })
+    const wrapper = await render()
+    const block = wrapper.find('[data-series-auto]')
+    expect(block.exists()).toBe(true)
+    expect(block.attributes('data-org')).toBe('30')
+    expect(block.attributes('data-series')).toBe('9')
+  })
+
+  it('разовое событие настроек автозаписи не показывает', async () => {
+    const wrapper = await render()
+    expect(wrapper.find('[data-series-auto]').exists()).toBe(false)
   })
 })
