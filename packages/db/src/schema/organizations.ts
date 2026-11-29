@@ -49,6 +49,8 @@ export const organizations = pgTable(
     cancellationAllowed: boolean('cancellation_allowed').notNull().default(true),
     // NULL = до начала; 6 — прежний дефолт формы события (R0.7, решение оркестратора)
     cancellationDeadlineHours: integer('cancellation_deadline_hours').default(6),
+    // автоматический no-show (30.2.1): события, начавшиеся с этого момента; NULL — выключен
+    autoNoShowSince: timestamp('auto_no_show_since', { withTimezone: true }).defaultNow(),
     seoIndex: boolean('seo_index').notNull().default(false),
     district: text('district'),
     // уровни группы (несколько, 19.2.3); пустой массив — не указаны
