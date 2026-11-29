@@ -272,12 +272,12 @@ async function retry() {
           >
             <div class="flex-1 min-w-0">
               <div
-                class="text-sm font-semibold"
+                class="text-sm font-semibold whitespace-nowrap"
                 :class="row.muted ? 'text-vt-mute-2' : 'text-vt-ink'"
               >
                 {{ row.title }}
-                <span class="vt-mono text-xs font-normal text-vt-mute-2">{{ row.time }}</span>
               </div>
+              <div class="vt-mono text-xs text-vt-mute-2">{{ row.time }}</div>
               <p v-if="row.note" class="text-xs text-vt-mute-2 mt-1 leading-snug">
                 {{ row.note }}
               </p>

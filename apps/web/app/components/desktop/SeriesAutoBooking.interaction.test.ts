@@ -127,6 +127,6 @@ describe('кабинет: лимит автозаписей серии (M-30, 30
       .find((b) => b.text() === 'Повторить')!
       .trigger('click')
     await flushPromises()
-    expect(wrapper!.get('[role="switch"]').exists()).toBe(true)
+    expect(wrapper!.find('[role="switch"]').exists()).toBe(true)
   })
 })
