@@ -37,6 +37,7 @@ import {
   organizations,
   organizationTelegramChats,
   scheduleSlots,
+  seriesAutoBookings,
   payments,
   subscriptionPlans,
   subscriptions,
@@ -249,6 +250,21 @@ const ROUTES: OrgRouteTable = {
   'POST /api/organizations/:orgId/series/:seriesId/cancel': {
     access: 'manager',
     body: () => ({ from: SERIES_START }),
+  },
+  // 30.3.2: автозапись на серию — подписка и пропуск дат у участника, лимит — manager
+  'GET /api/organizations/:orgId/series/:seriesId/auto-booking': { access: 'member' },
+  'PUT /api/organizations/:orgId/series/:seriesId/auto-booking': {
+    access: 'member',
+    body: () => ({ method: 'cash' }),
+  },
+  'DELETE /api/organizations/:orgId/series/:seriesId/auto-booking': { access: 'member' },
+  'POST /api/organizations/:orgId/series/:seriesId/auto-booking/skip': {
+    access: 'member',
+    body: (ids) => ({ eventId: ids.eventId, skipped: true }),
+  },
+  'PUT /api/organizations/:orgId/series/:seriesId/auto-booking-limit': {
+    access: 'manager',
+    body: () => ({ limit: 4 }),
   },
   // 20.5.2: поиск кабинета — member; платежи и черновики в выдаче — только manager
   'GET /api/organizations/:orgId/search': { access: 'member', query: '?q=secret' },
@@ -576,6 +592,7 @@ describe('IDOR: org-scoped API contract (19.3.1)', () => {
         .where(eq(organizationPaymentMethods.organizationId, orgId)),
       db.select().from(events).where(eq(events.organizationId, orgId)),
       db.select().from(eventSeries).where(eq(eventSeries.organizationId, orgId)),
+      db.select().from(seriesAutoBookings).where(eq(seriesAutoBookings.organizationId, orgId)),
       db.select().from(bookings).where(eq(bookings.organizationId, orgId)),
       db.select().from(waitlistOffers).where(eq(waitlistOffers.organizationId, orgId)),
       db.select().from(payments).where(eq(payments.organizationId, orgId)),
