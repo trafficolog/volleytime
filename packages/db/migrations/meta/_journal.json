@@ -351,6 +351,13 @@
       "when": 1795587142844,
       "tag": "0049_group_page_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795966746371,
+      "tag": "0050_series_auto_booking",
+      "breakpoints": true
     }
   ]
 }

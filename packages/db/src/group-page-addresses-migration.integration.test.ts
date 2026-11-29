@@ -61,7 +61,8 @@ describe('migration 0049 group page addresses (integration)', { timeout: 90_000 
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      // 30.3.2: поверх 0049 лежит 0050 — помощник снимает её первой
+      expect(await rollbackGroupPageAddresses(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -103,7 +104,7 @@ describe('migration 0049 group page addresses (integration)', { timeout: 90_000 
       const a = await org(sql, 'gpa-r')
       await sql`INSERT INTO group_page_addresses (city_slug, group_slug, organization_id)
         VALUES ('pinsk', 'old', ${a})`
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0049 refused/)
+      await expect(rollbackGroupPageAddresses(url)).rejects.toThrow(/rollback 0049 refused/)
       expect(await applied(sql)).toBe(true)
       await sql`DELETE FROM group_page_addresses`
       expect(await rollbackLastMigration(url)).toBe(TAG)
