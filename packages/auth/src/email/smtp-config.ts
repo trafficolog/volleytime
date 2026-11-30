@@ -27,7 +27,24 @@ export class EmailConfigError extends Error {
   }
 }
 
-const ADDRESS = /^[^\s@<>"',;()]+@[^\s@<>"',;()]+\.[^\s@<>"',;()]+$/
+const ADDRESS_PART = /^[^\s@<>"',;()\0]+$/
+
+/**
+ * Адрес From/Reply-To без вложенных и перекрывающихся квантификаторов (линейное время): длина
+ * ≤ 254, ровно одна «@», части без пробелов, управляющих символов и < > " ' , ; ( ), домен
+ * ≤ 253 с точкой не в начале и не в конце. Копия в packages/core/src/platform/smtp-status.ts.
+ */
+function isAddress(address: string): boolean {
+  if (address.length > 254) return false
+  const at = address.indexOf('@')
+  if (at < 1 || address.indexOf('@', at + 1) !== -1) return false
+  const local = address.slice(0, at)
+  const domain = address.slice(at + 1)
+  if (local.length > 64 || domain.length > 253) return false
+  if (!ADDRESS_PART.test(local) || !ADDRESS_PART.test(domain)) return false
+  const dot = domain.indexOf('.', 1)
+  return dot !== -1 && dot < domain.length - 1
+}
 const CONTROL = /[\r\n\0]/
 
 // Порядок — как в списке переменных, чтобы сообщение читалось предсказуемо.
@@ -73,13 +90,13 @@ export function smtpConfigFromEnv(env: Env = process.env): SmtpConfig {
 
   const fromAddress = value(env, 'SMTP_FROM_ADDRESS')
   if (!fromAddress) missing.push('SMTP_FROM_ADDRESS')
-  else if (!ADDRESS.test(fromAddress)) invalid.push('SMTP_FROM_ADDRESS')
+  else if (!isAddress(fromAddress)) invalid.push('SMTP_FROM_ADDRESS')
 
   const fromName = value(env, 'SMTP_FROM_NAME')
   if (CONTROL.test(env.SMTP_FROM_NAME ?? '')) invalid.push('SMTP_FROM_NAME')
 
   const replyTo = value(env, 'SMTP_REPLY_TO')
-  if (replyTo && !ADDRESS.test(replyTo)) invalid.push('SMTP_REPLY_TO')
+  if (replyTo && !isAddress(replyTo)) invalid.push('SMTP_REPLY_TO')
 
   const byOrder = (names: string[]) => ORDER.filter((name) => names.includes(name))
   if (missing.length > 0) throw new EmailConfigError(byOrder(missing), 'Missing SMTP settings')

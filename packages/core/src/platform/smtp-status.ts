@@ -6,7 +6,24 @@
  */
 type Env = Record<string, string | undefined>
 
-const ADDRESS = /^[^\s@<>"',;()]+@[^\s@<>"',;()]+\.[^\s@<>"',;()]+$/
+const ADDRESS_PART = /^[^\s@<>"',;()\0]+$/
+
+/**
+ * Адрес From/Reply-To без вложенных и перекрывающихся квантификаторов (линейное время): длина
+ * ≤ 254, ровно одна «@», части без пробелов, управляющих символов и < > " ' , ; ( ), домен
+ * ≤ 253 с точкой не в начале и не в конце. Копия в packages/auth/src/email/smtp-config.ts.
+ */
+function isAddress(address: string): boolean {
+  if (address.length > 254) return false
+  const at = address.indexOf('@')
+  if (at < 1 || address.indexOf('@', at + 1) !== -1) return false
+  const local = address.slice(0, at)
+  const domain = address.slice(at + 1)
+  if (local.length > 64 || domain.length > 253) return false
+  if (!ADDRESS_PART.test(local) || !ADDRESS_PART.test(domain)) return false
+  const dot = domain.indexOf('.', 1)
+  return dot !== -1 && dot < domain.length - 1
+}
 const text = (env: Env, key: string): string => env[key]?.trim() ?? ''
 
 export function isSmtpConfigured(env: Env): boolean {
@@ -26,8 +43,8 @@ export function isSmtpConfigured(env: Env): boolean {
   const password = env.SMTP_PASSWORD ?? ''
   if ((production || user || password) && (!user || !password)) return false
 
-  if (!ADDRESS.test(text(env, 'SMTP_FROM_ADDRESS'))) return false
+  if (!isAddress(text(env, 'SMTP_FROM_ADDRESS'))) return false
   if (/[\r\n\0]/.test(env.SMTP_FROM_NAME ?? '')) return false
   const replyTo = text(env, 'SMTP_REPLY_TO')
-  return !replyTo || ADDRESS.test(replyTo)
+  return !replyTo || isAddress(replyTo)
 }
