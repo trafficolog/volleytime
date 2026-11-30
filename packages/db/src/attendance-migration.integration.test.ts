@@ -70,7 +70,7 @@ describe('migration 0051 attendance (integration)', { timeout: 90_000 }, () => {
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackAttendance(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -129,7 +129,8 @@ describe('migration 0051 attendance (integration)', { timeout: 90_000 }, () => {
       const f = await bookingFixture(sql, 'att-r')
       await sql`UPDATE bookings SET status = 'attended', attendance_seats = '{attended,late}',
         attendance_source = 'manual' WHERE id = ${f.bookingId}`
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0051 refused/)
+      // 29.1.1: поверх 0051 лежит 0052 — помощник снимает её первой
+      await expect(rollbackAttendance(url)).rejects.toThrow(/rollback 0051 refused/)
       await sql`UPDATE bookings SET attendance_seats = NULL, attendance_source = NULL`
       await sql`UPDATE organizations SET auto_no_show_since = NULL WHERE id = ${f.orgId}`
       await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0051 refused/)
