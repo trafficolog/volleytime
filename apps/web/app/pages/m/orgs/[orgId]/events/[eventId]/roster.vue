@@ -97,7 +97,7 @@ const back = computed(() =>
 </script>
 
 <template>
-  <div class="min-h-screen pb-10">
+  <div class="min-h-screen pb-[calc(var(--player-dock-height,58px)+38px+var(--vt-safe-bottom))]">
     <VtMiniHeader
       :title="ev ? `Состав · ${ev.title}` : 'Состав'"
       :sub="ev ? `${formatDay(ev.startsAt, tz)}, ${formatTime(ev.startsAt, tz)}` : undefined"
@@ -127,6 +127,7 @@ const back = computed(() =>
         :rows="inRoster"
         :manager="isManager"
         :tz="tz"
+        sticky
         @saved="loadRoster"
       />
     </main>

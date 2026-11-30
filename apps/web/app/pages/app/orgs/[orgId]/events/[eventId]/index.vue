@@ -516,18 +516,22 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
               </li>
             </ol>
 
-            <AttendanceMarks
+            <div
               v-if="started && !cancelled && event.status !== 'draft'"
-              class="vt-desktop-event-detail__attendance"
-              :org-id="orgId"
-              :event-id="eventId"
-              :starts-at="event.startsAt"
-              :event-status="event.status"
-              :rows="inRoster"
-              :manager="true"
-              :tz="tz"
-              @saved="loadRoster"
-            />
+              class="vt-desktop-event-detail__attendance mt-5 border-t border-[var(--vt-stroke-2)] pt-4"
+            >
+              <h3 class="vt-cap mb-3">Посещаемость</h3>
+              <AttendanceMarks
+                :org-id="orgId"
+                :event-id="eventId"
+                :starts-at="event.startsAt"
+                :event-status="event.status"
+                :rows="inRoster"
+                :manager="true"
+                :tz="tz"
+                @saved="loadRoster"
+              />
+            </div>
 
             <div
               v-if="!cancelled && (waitlist.length || event.waitlist > 0)"

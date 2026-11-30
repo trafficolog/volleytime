@@ -45,6 +45,8 @@ const props = defineProps<{
   /** Владелец или организатор: окно +24 ч для них не закрывается. */
   manager: boolean
   tz: string
+  /** Mini App: кнопка сохранения прилипает над таб-баром (как в референсе). */
+  sticky?: boolean
 }>()
 const emit = defineEmits<{ saved: [] }>()
 
@@ -396,19 +398,28 @@ async function save() {
     <p v-if="error" class="text-sm text-vt-rose-ink" role="alert">{{ error }}</p>
     <p v-else-if="savedNote" class="text-sm text-vt-grass-ink" role="status">{{ savedNote }}</p>
 
-    <button
-      type="button"
-      class="vt-btn vt-btn--primary vt-btn--lg vt-btn--full !justify-between"
-      :disabled="!editable || saving || !dirty || incompleteIds.length > 0"
-      @click="save"
-    >
-      <span>{{ saving ? 'Сохраняем…' : 'Сохранить отметки' }}</span>
-      <span class="vt-mono opacity-85">{{ counts.came }} / {{ counts.total }}</span>
-    </button>
+    <div :class="sticky ? 'attendance__save' : ''">
+      <button
+        type="button"
+        class="vt-btn vt-btn--primary vt-btn--lg vt-btn--full !justify-between"
+        :disabled="!editable || saving || !dirty || incompleteIds.length > 0"
+        @click="save"
+      >
+        <span>{{ saving ? 'Сохраняем…' : 'Сохранить отметки' }}</span>
+        <span class="vt-mono opacity-85">{{ counts.came }} / {{ counts.total }}</span>
+      </button>
+    </div>
   </section>
 </template>
 
 <style scoped>
+.attendance__save {
+  position: sticky;
+  bottom: calc(var(--player-dock-height, 58px) + 28px + var(--vt-safe-bottom, 0px));
+  background: var(--vt-paper);
+  padding-top: 12px;
+  padding-bottom: 4px;
+}
 .attendance__btn {
   display: inline-flex;
   align-items: center;
