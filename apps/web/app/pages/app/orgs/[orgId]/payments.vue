@@ -12,6 +12,12 @@ import {
   shouldReloadPaymentsAfterError,
 } from '~/utils/desktop-payments'
 import { displayName, formatPrice } from '~/utils/labels'
+import {
+  claimRejectQuestion,
+  claimSubtitle,
+  paymentConfirmUrl,
+  type ActiveClaimView,
+} from '~/utils/payment-claim'
 
 definePageMeta({ layout: 'desktop-org', middleware: ['auth'] })
 
@@ -27,6 +33,9 @@ interface PaymentRow {
   user: { id: number; name: string | null; telegramUsername: string | null; image: string | null }
   event: { id: number; title: string; startsAt: string } | null
   plan: { name: string } | null
+  bookingId?: number | null
+  /** «Я оплатил» (30.2.2): действующее заявление игрока, иначе `null`. */
+  claim?: ActiveClaimView | null
 }
 
 const route = useRoute()
@@ -153,8 +162,12 @@ async function act(payment: PaymentRow, action: 'confirm' | 'reject') {
   busy.value = payment.id
   actionError.value = ''
   announcement.value = ''
+  // заявление «Я оплатил»: отказ снимает только заявление, запись и платёж остаются (30.2.2)
+  const claimReject = action === 'reject' && !!payment.claim && payment.bookingId != null
   try {
-    if (action === 'reject') {
+    if (claimReject) {
+      if (!window.confirm(claimRejectQuestion(displayName(payment.user)))) return
+    } else if (action === 'reject') {
       const consequence = payment.event
         ? 'Запись будет отменена, место может перейти следующему в листе ожидания.'
         : payment.plan
@@ -163,9 +176,22 @@ async function act(payment: PaymentRow, action: 'confirm' | 'reject') {
       if (!window.confirm(`Отклонить оплату ${displayName(payment.user)}? ${consequence}`)) return
     }
     if (!live(org, path, epoch)) return
-    await request(`/api/organizations/${org}/payments/${payment.id}/${action}`, { method: 'POST' })
+    if (claimReject)
+      await request(paymentConfirmUrl(org, payment.bookingId!), {
+        method: 'POST',
+        body: { decision: 'reject' },
+      })
+    else
+      await request(`/api/organizations/${org}/payments/${payment.id}/${action}`, {
+        method: 'POST',
+      })
     if (!live(org, path, epoch)) return
-    announcement.value = action === 'confirm' ? 'Оплата подтверждена.' : 'Оплата отклонена.'
+    announcement.value =
+      action === 'confirm'
+        ? 'Оплата подтверждена.'
+        : claimReject
+          ? 'Заявление отклонено.'
+          : 'Оплата отклонена.'
     await reload()
   } catch (error) {
     if (!live(org, path, epoch)) return
@@ -268,6 +294,9 @@ await reload()
               <p v-if="payment.event && tz" class="text-xs text-vt-mute">
                 {{ formatDay(payment.event.startsAt, tz) }}
               </p>
+              <VtChip v-if="payment.claim" tone="amber" data-testid="claim-chip">{{
+                claimSubtitle(payment.claim.method)
+              }}</VtChip>
             </div>
             <div class="vt-desktop-payment-amount">
               <strong class="vt-mono">{{ formatPrice(payment.amount, payment.currency) }}</strong>
@@ -281,7 +310,7 @@ await reload()
                 type="button"
                 class="vt-btn vt-btn--ghost"
                 :disabled="busy !== null"
-                :aria-label="`Отклонить оплату ${displayName(payment.user)}`"
+                :aria-label="`${payment.claim ? 'Отклонить заявление' : 'Отклонить оплату'} ${displayName(payment.user)}`"
                 @click="act(payment, 'reject')"
               >
                 Отклонить</button

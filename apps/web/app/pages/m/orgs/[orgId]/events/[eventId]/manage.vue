@@ -11,6 +11,12 @@ import {
 
 import { displayName, formatPrice, formatMoneyRu } from '~/utils/labels'
 import { pendingPaymentsForEvent } from '~/utils/organizer-miniapp'
+import {
+  claimRejectQuestion,
+  claimSubtitle,
+  paymentConfirmUrl,
+  type ActiveClaimView,
+} from '~/utils/payment-claim'
 import { pendingOf, pendingVerb, waitlistCaption } from '~/utils/status-model'
 definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
 
@@ -21,6 +27,9 @@ interface PendingPayment {
   method: 'cash' | 'transfer' | 'online'
   user: { id: number; name: string | null; telegramUsername: string | null; image: string | null }
   event: { id: number; title: string; startsAt: string } | null
+  bookingId?: number | null
+  /** «Я оплатил» (30.2.2): действующее заявление игрока, иначе `null`. */
+  claim?: ActiveClaimView | null
 }
 
 const route = useRoute()
@@ -315,19 +324,30 @@ async function actPayment(payment: PendingPayment, action: 'confirm' | 'reject')
   actionError.value = ''
   paymentBusy.value = payment.id
   try {
+    // заявление «Я оплатил»: отказ снимает только заявление, запись и платёж остаются (30.2.2)
+    const claimReject = action === 'reject' && !!payment.claim && payment.bookingId != null
     if (action === 'reject') {
       const ok = await confirm(
-        `Отклонить оплату ${displayName(payment.user)}? ${
-          ev.value.priceMode === 'split' && ev.value.pricingSettledAt
-            ? 'Запись будет отменена. Лист ожидания не продвигается. Доли остальных не изменятся.'
-            : 'Запись будет отменена, место перейдёт следующему в листе ожидания.'
-        }`,
+        claimReject
+          ? claimRejectQuestion(displayName(payment.user))
+          : `Отклонить оплату ${displayName(payment.user)}? ${
+              ev.value.priceMode === 'split' && ev.value.pricingSettledAt
+                ? 'Запись будет отменена. Лист ожидания не продвигается. Доли остальных не изменятся.'
+                : 'Запись будет отменена, место перейдёт следующему в листе ожидания.'
+            }`,
       )
       if (!ok || !routeStillCurrent(key)) return
     }
-    await $fetch(`/api/organizations/${orgId.value}/payments/${payment.id}/${action}`, {
-      method: 'POST',
-    })
+    if (claimReject) {
+      await $fetch(paymentConfirmUrl(orgId.value, payment.bookingId!), {
+        method: 'POST',
+        body: { decision: 'reject' },
+      })
+    } else {
+      await $fetch(`/api/organizations/${orgId.value}/payments/${payment.id}/${action}`, {
+        method: 'POST',
+      })
+    }
     haptic(action === 'confirm' ? 'success' : 'warning')
     if (routeStillCurrent(key)) await Promise.all([loadPayments(), loadRoster(), refreshEvent()])
   } catch (e) {
@@ -578,6 +598,9 @@ async function actPayment(payment: PendingPayment, action: 'confirm' | 'reject')
                         ? 'Перевод'
                         : 'Онлайн'
                   }}
+                </div>
+                <div v-if="p.claim" class="text-xs text-vt-amber-ink" data-testid="claim-chip">
+                  {{ claimSubtitle(p.claim.method) }}
                 </div>
               </div>
             </div>

@@ -22,6 +22,7 @@ import {
   resolvablePaymentId,
   seatsWordRu,
 } from '~/utils/organizer-roster'
+import { claimRejectQuestion, claimSubtitle, paymentConfirmUrl } from '~/utils/payment-claim'
 import { levelTitle, type PlayerLevelView } from '~/utils/player-level'
 import { pendingLabel, waitlistOrganizerLabel } from '~/utils/status-model'
 
@@ -352,18 +353,31 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
   const paymentId = resolvablePaymentId(booking)
   if (!target || paymentId === null || cancelled.value || !canAct(target.organizationId, target.id))
     return
+  // заявление «Я оплатил» (30.2.2): отказ снимает только заявление, запись и платёж остаются
+  const claimReject = action === 'reject' && !!booking.paymentClaim
   if (
     action === 'reject' &&
-    !window.confirm(rejectPaymentText(booking, displayName(booking.user), rosterPricing.value))
+    !window.confirm(
+      claimReject
+        ? claimRejectQuestion(displayName(booking.user))
+        : rejectPaymentText(booking, displayName(booking.user), rosterPricing.value),
+    )
   )
     return
   if (!canAct(target.organizationId, target.id)) return
   busy.value = true
   actionError.value = ''
   try {
-    await $fetch(`/api/organizations/${target.organizationId}/payments/${paymentId}/${action}`, {
-      method: 'POST',
-    })
+    if (claimReject) {
+      await $fetch(paymentConfirmUrl(target.organizationId, booking.id), {
+        method: 'POST',
+        body: { decision: 'reject' },
+      })
+    } else {
+      await $fetch(`/api/organizations/${target.organizationId}/payments/${paymentId}/${action}`, {
+        method: 'POST',
+      })
+    }
     await afterAction(target.organizationId, target.id)
   } catch (cause) {
     if (!alive || route.path !== livePath(target.organizationId, target.id)) return
@@ -483,6 +497,12 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                   <template #actions="{ view }">
                     <div class="vt-desktop-event-detail__actions">
                       <template v-if="view.canResolvePayment && !cancelled">
+                        <span
+                          v-if="booking.paymentClaim"
+                          class="vt-chip vt-chip--amber"
+                          data-testid="claim-chip"
+                          >{{ claimSubtitle(booking.paymentClaim.method) }}</span
+                        >
                         <span class="vt-cap" aria-hidden="true">Оплата</span>
                         <button
                           type="button"
@@ -498,8 +518,8 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                           type="button"
                           class="vt-btn vt-btn--ghost vt-btn--sm"
                           :disabled="busy"
-                          :aria-label="`Отклонить оплату: ${displayName(booking.user)}`"
-                          title="Отклонить оплату"
+                          :aria-label="`${booking.paymentClaim ? 'Отклонить заявление' : 'Отклонить оплату'}: ${displayName(booking.user)}`"
+                          :title="booking.paymentClaim ? 'Отклонить заявление' : 'Отклонить оплату'"
                           @click="resolvePayment(booking, 'reject')"
                         >
                           <VtIcon name="close" :size="14" />

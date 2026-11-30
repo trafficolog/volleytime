@@ -6,6 +6,7 @@ import {
   defineComponent,
   h,
   onBeforeUnmount,
+  onMounted,
   onUnmounted,
   reactive,
   ref,
@@ -54,6 +55,7 @@ Object.entries({
   reactive,
   watch,
   onBeforeUnmount,
+  onMounted,
   onUnmounted,
   useRoute: () => route,
   definePageMeta: () => undefined,
@@ -128,7 +130,7 @@ describe('desktop payments · «Я оплатил» (30.2.2)', () => {
     expect(post.url).toBe('/api/organizations/30/bookings/10/payment-confirm')
     expect(post.opts!.body).toEqual({ decision: 'reject' })
     expect(calls.some((c) => c.url.endsWith('/reject'))).toBe(false)
-    expect(wrapper.get('[role="status"]').text()).toBe('')
+    expect(wrapper.get('[role="status"]').text()).toBe('Заявление отклонено.')
     wrapper.unmount()
   })
 

@@ -263,8 +263,29 @@ describe('desktop roster next to the attendance section (30.2.1)', () => {
       '/api/organizations/30/payments/12/reject',
       expect.anything(),
     )
-    // подтверждение — прежний маршрут платежа, заявление остаётся источником кассы
-    await roster.get('button[aria-label="Подтвердить оплату: Оля"]').trigger('click')
+    wrapper.unmount()
+  })
+
+  it('confirm of a claimed row keeps the payment route: the claim stays the cashbox source', async () => {
+    const claimed = booking(6, 'Оля', {
+      status: 'pending_payment',
+      markable: false,
+      method: 'transfer',
+      pendingPaymentIds: [12],
+      paymentClaim: {
+        method: 'transfer',
+        claimedAt: '2027-09-30T10:00:00Z',
+        amount: 2500,
+        currency: 'BYN',
+      },
+    })
+    apiFetch.mockImplementation(async (url: string, opts?: { method?: string }) =>
+      opts?.method ? {} : url.endsWith('/bookings') ? { bookings: [claimed] } : {},
+    )
+    const wrapper = await render()
+    await wrapper
+      .get('.vt-desktop-event-detail__rows button[aria-label="Подтвердить оплату: Оля"]')
+      .trigger('click')
     await flushPromises()
     expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/payments/12/confirm', {
       method: 'POST',
