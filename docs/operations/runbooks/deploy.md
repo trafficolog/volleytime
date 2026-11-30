@@ -460,17 +460,17 @@ Email (the sign-in code, later support replies) is sent through the SMTP server 
 
 **Variables.** All are repository secrets except `EMAIL_DRIVER`, which is a nonsecret repository variable. The Deploy step «Prepare production env» passes them and `scripts/render-production-env.mjs` writes them into `.env.production` (web receives them through `env_file: .env`). The password is never stored in the database; Root Admin only shows the status «SMTP подключён» (`integrations.smtp`), which is true only when `EMAIL_DRIVER=smtp` and the whole set below is valid.
 
-| Name                | Meaning                                                                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `EMAIL_DRIVER`      | `smtp` in production. `console` (default of the renderer) writes sign-in codes to the log: only until SMTP is connected            |
-| `SMTP_HOST`         | SMTP server host name                                                                                                              |
-| `SMTP_PORT`         | `465` (implicit TLS) or `587` (STARTTLS)                                                                                           |
-| `SMTP_TLS`          | `implicit` or `starttls` (STARTTLS is required, no plaintext fallback); `none` exists only outside production for a local receiver |
-| `SMTP_USER`         | login                                                                                                                              |
-| `SMTP_PASSWORD`     | password; must not contain `$` (Compose `env_file` interpolation: the renderer refuses it)                                         |
-| `SMTP_FROM_ADDRESS` | sender address, for example `no-reply@<domain>`; the domain must be the one with SPF/DKIM/DMARC below                              |
-| `SMTP_FROM_NAME`    | optional sender name, for example `Volley Time`                                                                                    |
-| `SMTP_REPLY_TO`     | optional Reply-To address                                                                                                          |
+| Name                | Meaning                                                                                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_DRIVER`      | `smtp` in production. `console` (default of the renderer) sends nothing and logs only a masked line (no code, subject or body); sign-in codes are not delivered: only until SMTP is connected |
+| `SMTP_HOST`         | SMTP server host name                                                                                                                                                                         |
+| `SMTP_PORT`         | `465` (implicit TLS) or `587` (STARTTLS)                                                                                                                                                      |
+| `SMTP_TLS`          | `implicit` or `starttls` (STARTTLS is required, no plaintext fallback); `none` exists only outside production for a local receiver                                                            |
+| `SMTP_USER`         | login                                                                                                                                                                                         |
+| `SMTP_PASSWORD`     | password; must not contain `$` (Compose `env_file` interpolation: the renderer refuses it)                                                                                                    |
+| `SMTP_FROM_ADDRESS` | sender address, for example `no-reply@<domain>`; the domain must be the one with SPF/DKIM/DMARC below                                                                                         |
+| `SMTP_FROM_NAME`    | optional sender name, for example `Volley Time`                                                                                                                                               |
+| `SMTP_REPLY_TO`     | optional Reply-To address                                                                                                                                                                     |
 
 **Rollout.** Set the secrets first, then the variable `EMAIL_DRIVER=smtp`, then Deploy a **new** `prod` SHA (the values take effect only with a new Deploy, as for the other flags). The renderer fails before writing anything when `EMAIL_DRIVER=smtp` has a missing key (only key names are printed). Web also checks the settings at start: in production an unset `EMAIL_DRIVER`, `memory`, an unknown driver or an incomplete or invalid `smtp` set stops the process with a message naming the variables (never their values); an explicit `console` starts with a warning. Rollback of the email change: unset `EMAIL_DRIVER` in the repository variables (renders `console`; sign-in codes appear in the web log until SMTP is fixed) and Deploy again, or Deploy the previous `prod` SHA.
 

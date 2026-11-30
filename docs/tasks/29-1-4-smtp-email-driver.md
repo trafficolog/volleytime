@@ -43,7 +43,7 @@ tags: [email, ops]
 
 - `packages/auth/src/email/smtp-driver.ts` на `nodemailer` (SMTP transport из переменных окружения); `getEmailDriver()` выбирает его по `EMAIL_DRIVER=smtp`.
 - Переменные: `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS` (`implicit` — порт 465, `starttls` — порт 587; `none` разрешён только вне production), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS`, `SMTP_FROM_NAME`, опционально `SMTP_REPLY_TO`. Пароль только в секретах деплоя и окружении, в БД не хранится.
-- Проверка конфигурации (чистая функция + вызов при старте web): в production неполные или неверные настройки — понятная ошибка с именами переменных, без значений; незаданный `EMAIL_DRIVER` в production — ошибка конфигурации; `memory` в production запрещён. Явный `console` в production допустим (прежнее поведение деплоя до подключения SMTP) и выдаёт предупреждение при старте: коды входа попадают в лог.
+- Проверка конфигурации (чистая функция + вызов при старте web): в production неполные или неверные настройки — понятная ошибка с именами переменных, без значений; незаданный `EMAIL_DRIVER` в production — ошибка конфигурации; `memory` в production запрещён. Явный `console` в production не блокирует деплой, но выдаёт предупреждение при старте; драйвер `console` в production не пишет тело, тему и коды, только маскированную строку (см. «Решения реализации»).
 - Таймауты соединения, приветствия и сокета; STARTTLS обязателен (`requireTLS`) для режима `starttls`.
 - Ошибки отправки — типизированные (`EmailDeliveryError` с кодом `connection`, `timeout`, `auth`, `rejected`, `unknown`), чтобы вызывающие могли пометить письмо «не доставлено». Пароль и тело письма не попадают ни в сообщения ошибок, ни в лог.
 
@@ -60,6 +60,10 @@ tags: [email, ops]
 **Зависимости**
 
 - `nodemailer` (и `@types/nodemailer`) в `packages/auth`; lockfile меняется только на эту зависимость.
+
+## Решения реализации
+
+- **Решение владельца 2026-11-30 (D-35, раунд 1 ревью):** в production драйвер `console` не пишет тело, тему и коды (OTP) письма, только маскированную строку вида `email to j***@domain (не отправлено: SMTP не настроен)`. Деплой не блокируется: явный `EMAIL_DRIVER=console` в production даёт предупреждение при старте. Вход по email без SMTP в production просто не доставляет код. Production определяется так же, как в `checkEmailConfig`/`getEmailDriver` (`NODE_ENV === 'production'`); вне production работает dev-логгер 3.3.2 как раньше.
 
 ## Критерии приёмки
 

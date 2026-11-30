@@ -79,7 +79,7 @@ export function setSupportEmailSender(sender: EmailSender | null): void {
  * в журнал процесса (29.1.2, решение владельца 2026-11-30); реальная отправка — драйвер smtp (29.1.4).
  */
 const emailUnsafeInProduction = (): boolean =>
-  process.env.NODE_ENV === 'production' && (process.env.EMAIL_DRIVER ?? 'console') === 'console'
+  process.env.NODE_ENV === 'production' && (process.env.EMAIL_DRIVER?.trim() || 'console') === 'console'
 
 const DAY_MS = 86_400_000
 /** Токен ссылки: 32 случайных байта в base64url. */
