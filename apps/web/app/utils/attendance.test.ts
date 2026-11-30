@@ -5,6 +5,7 @@ import {
   buildAttendancePayload,
   countsOf,
   initialSeats,
+  rejectedBookingId,
   setAllSeats,
   setSeat,
   walkInCandidates,
@@ -162,5 +163,16 @@ describe('walkInCandidates', () => {
 
   it('offers members without an active booking: cancelled and waitlisted included', () => {
     expect(walkInCandidates(members, bookings, [6]).map((m) => m.user.id)).toEqual([3, 4, 5])
+  })
+})
+
+describe('rejectedBookingId', () => {
+  it('reads the booking the server named in a 422', () => {
+    expect(rejectedBookingId({ data: { data: { code: 'x', bookingId: 7 } } })).toBe(7)
+  })
+  it('is undefined for other errors', () => {
+    expect(rejectedBookingId({ data: { data: { code: 'x' } } })).toBeUndefined()
+    expect(rejectedBookingId({ data: { data: { bookingId: 'a' } } })).toBeUndefined()
+    expect(rejectedBookingId(null)).toBeUndefined()
   })
 })

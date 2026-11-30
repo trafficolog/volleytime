@@ -22,6 +22,7 @@ const bookingRow = {
   id: 1,
   eventId: 71,
   status: 'confirmed',
+  markable: true,
   seats: 1,
   waitlistSeats: 0,
   bookedAt: START,

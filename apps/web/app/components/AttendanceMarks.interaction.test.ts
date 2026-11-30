@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -12,16 +15,17 @@ const user = (id: number, name: string) => ({ id, name, telegramUsername: null, 
 const row = (id: number, name: string, over: Record<string, unknown> = {}) => ({
   id,
   status: 'confirmed',
+  markable: true,
   seats: 1,
   attendance: { seats: null, source: null, markedAt: null },
   user: user(id * 10, name),
   ...over,
 })
 
-let failure: { code: string } | null = null
+let failure: { code: string; bookingId?: number } | null = null
 const apiFetch = vi.fn(async (url: string, options?: { method?: string; body?: unknown }) => {
   if (options?.method === 'PATCH') {
-    if (failure) throw Object.assign(new Error('boom'), { data: { data: { code: failure.code } } })
+    if (failure) throw Object.assign(new Error('boom'), { data: { data: { ...failure } } })
     return { saved: 1, bookings: [] }
   }
   if (url.endsWith('/members'))
@@ -225,9 +229,67 @@ describe('AttendanceMarks', () => {
     expect(w.get('[role="alert"]').text()).toContain('откроется с начала события')
   })
 
-  it('does not mark a booking that waits for payment and says why', () => {
-    const w = mountMarks({}, [row(1, 'Артём'), row(2, 'Никита', { status: 'pending_payment' })])
+  it('does not mark a booking that is not markable (manager view) and says why', () => {
+    const w = mountMarks({}, [
+      row(1, 'Артём'),
+      row(2, 'Никита', { status: 'pending_payment', markable: false }),
+    ])
     expect(w.find('button[aria-label="Пришёл: Никита"]').exists()).toBe(false)
-    expect(w.text()).toContain('Не отмечаются, пока не оплачены: Никита')
+    expect(w.text()).toContain('Пока нельзя отметить: Никита')
+  })
+
+  it('trusts `markable`, not the status: a coach sees an unpaid booking as confirmed', async () => {
+    const w = mountMarks({ manager: false }, [
+      row(1, 'Артём'),
+      row(2, 'Никита', { status: 'confirmed', markable: false }),
+    ])
+    expect(w.find('button[aria-label="Пришёл: Никита"]').exists()).toBe(false)
+    const note = w.get('.attendance__unmarkable')
+    expect(note.text()).toContain('Никита')
+    expect(note.text()).toContain('Пока нельзя отметить')
+    // тренеру ничего об оплате
+    expect(w.text()).not.toMatch(/оплат/i)
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(patches()[0]![1]!.body).toEqual({ marks: [{ bookingId: 1, status: 'attended' }] })
+  })
+
+  it('does not count unmarkable bookings in the counters', () => {
+    const w = mountMarks({}, [row(1, 'Артём'), row(2, 'Никита', { markable: false })])
+    expect(w.findAll('.attendance__counts .vt-mono').map((e) => e.text())).toEqual(['0', '0', '1'])
+  })
+
+  it('highlights the booking the server rejected (422 with bookingId) and keeps the draft', async () => {
+    const w = mountMarks()
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    await btn(w, 'Пришёл: Никита').trigger('click')
+    failure = { code: 'booking.event_not_bookable', bookingId: 2 }
+    await save(w).trigger('click')
+    await flushPromises()
+    const rows = w.findAll('.attendance__row')
+    expect(rows[0]!.classes()).not.toContain('attendance__row--rejected')
+    expect(rows[1]!.classes()).toContain('attendance__row--rejected')
+    expect(rows[1]!.text()).toContain('Эту запись сейчас нельзя отметить')
+    expect(btn(w, 'Пришёл: Артём').attributes('aria-pressed')).toBe('true')
+    // сообщение сверху без слов об оплате
+    expect(w.get('p[role="alert"]').text()).not.toMatch(/оплат/i)
+  })
+
+  it('explains in the walk-in panel that a waitlisted player turns into an attendance', async () => {
+    const w = mountMarks()
+    await textBtn(w, 'Пришёл без записи').trigger('click')
+    await flushPromises()
+    expect(w.get('.attendance__walkin').text()).toContain(
+      'Если игрок в листе ожидания, его запись станет посещением',
+    )
+  })
+
+  it('keeps every mark button at least 44x44 (per-seat ones included)', () => {
+    const src = readFileSync(
+      fileURLToPath(new URL('./AttendanceMarks.vue', import.meta.url)),
+      'utf8',
+    )
+    expect(src).not.toMatch(/min-(width|height):\s*36px/)
   })
 })
