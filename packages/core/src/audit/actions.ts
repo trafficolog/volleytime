@@ -143,6 +143,12 @@ export const AUDIT_ACTIONS = {
   PLATFORM_STAFF_INVITED: 'platform.staff.invited',
   PLATFORM_STAFF_ROLE_CHANGED: 'platform.staff.role_changed',
   PLATFORM_STAFF_REMOVED: 'platform.staff.removed',
+  // обращения в поддержку (29.1.1, P-22); запись платформенная (organization_id = NULL,
+  // entity — обращение): создание, статус, исполнитель, тема — «было → стало» (R-07)
+  SUPPORT_TICKET_CREATED: 'support_ticket.created',
+  SUPPORT_TICKET_STATUS_CHANGED: 'support_ticket.status_changed',
+  SUPPORT_TICKET_ASSIGNED: 'support_ticket.assigned',
+  SUPPORT_TICKET_TOPIC_CHANGED: 'support_ticket.topic_changed',
 } as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS]
@@ -171,3 +177,4 @@ export type AuditEntityType =
   | 'user'
   | 'group_page_complaint'
   | 'platform_staff'
+  | 'support_ticket'

@@ -4,6 +4,7 @@ import { closeDueEvents, type CloseSummary } from '../events/auto-close'
 import { purgeExpiredFeatureEvents } from '../feature-analytics/service'
 import { ownershipTransferService } from '../organization-lifecycle/service'
 import { autoBookOpenSeriesDates } from '../series/auto-booking'
+import { runSupportAutoClose } from '../support/service'
 
 import { enqueueBookingOpened, enqueueReminders } from './event-notifications'
 import { processDueJobs, purgeCompletedJobs, type DeliverySummary } from './journal'
@@ -71,6 +72,10 @@ export async function runSchedulerTick(
   // передачи владения (21.2.17): истёкшие ссылки закрываются с записью в журнале
   await step('ownership_transfers.expire', async () => {
     await ownershipTransferService.expireDue(now)
+  })
+  // автозакрытие обращений (29.1.1): отметка предупреждения за сутки и «решено» после 3 дней
+  await step('support.autoclose', async () => {
+    await runSupportAutoClose(now)
   })
   if (opts.deliver !== false)
     await step('notify.deliver', async () => {
