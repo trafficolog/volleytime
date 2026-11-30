@@ -20,6 +20,7 @@ const at = (h: number) => new Date(START.getTime() + h * HOUR)
 const row = (over: Partial<AttendanceRowLike> = {}): AttendanceRowLike => ({
   id: 1,
   status: 'confirmed',
+  markable: true,
   seats: 1,
   attendance: { seats: null, source: null },
   user: { id: 10, name: 'Артём', telegramUsername: null },
