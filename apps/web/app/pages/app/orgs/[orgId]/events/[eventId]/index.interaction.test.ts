@@ -119,6 +119,7 @@ describe('desktop attendance (30.2.1)', () => {
               id: 5,
               eventId: 71,
               status: 'confirmed',
+              markable: true,
               method: 'cash',
               seats: 1,
               waitlistSeats: 0,

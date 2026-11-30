@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -286,10 +286,7 @@ describe('AttendanceMarks', () => {
   })
 
   it('keeps every mark button at least 44x44 (per-seat ones included)', () => {
-    const src = readFileSync(
-      fileURLToPath(new URL('./AttendanceMarks.vue', import.meta.url)),
-      'utf8',
-    )
+    const src = readFileSync(join(__dirname, 'AttendanceMarks.vue'), 'utf8')
     expect(src).not.toMatch(/min-(width|height):\s*36px/)
   })
 })

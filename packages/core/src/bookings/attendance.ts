@@ -40,13 +40,12 @@ import {
   MultiSeatDisabledError,
   WalkInNotMemberError,
 } from './errors'
+import { isAttendanceMarkable } from './markable'
 import { isMultiSeatEnabled } from './multi-seat-capability'
 import { SaveAttendanceInput, type AttendanceMark } from './schemas'
 
 /** Отметка открыта всем, кто вправе, с начала события до +24 ч; потом — только управляющим. */
 export const ATTENDANCE_WINDOW_MS = 24 * 3600_000
-/** Записи, которые отмечаются в `marks` (как в 5.13.4). */
-const MARKABLE_STATUSES = ['confirmed', 'attended', 'no_show'] as const
 type AttendanceSource = NonNullable<Booking['attendanceSource']>
 type DbOrTx = ReturnType<typeof getDb>
 
@@ -195,14 +194,15 @@ export const attendanceService = {
         const byId = new Map(rows.map((r) => [r.id, r]))
         for (const m of data.marks) {
           const r = byId.get(m.bookingId)!
-          if (
-            !(MARKABLE_STATUSES as readonly string[]).includes(r.status) ||
-            (event.priceMode === 'split' && r.paymentStatus !== 'succeeded')
-          )
-            throw new EventNotBookableError('cannot mark attendance for this booking')
+          if (!isAttendanceMarkable(r, event.priceMode))
+            throw new EventNotBookableError('cannot mark attendance for this booking', {
+              bookingId: r.id,
+            })
           const seats = 'seats' in m ? m.seats : Array<AttendanceMark>(r.seats).fill(m.status)
           if (seats.length !== r.seats)
-            throw new EventNotBookableError('seat marks must match booking seats')
+            throw new EventNotBookableError('seat marks must match booking seats', {
+              bookingId: r.id,
+            })
           await write(r, seats, r.source === 'walk_in' ? 'walk_in' : 'manual')
         }
       }

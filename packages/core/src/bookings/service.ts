@@ -59,6 +59,7 @@ import {
   WaitlistOfferExpiredError,
   WaitlistOfferNotFoundError,
 } from './errors'
+import { isAttendanceMarkable } from './markable'
 import { isMultiSeatEnabled } from './multi-seat-capability'
 import {
   expireOffersLocked,
@@ -111,6 +112,8 @@ export interface EventBookingRow {
   offer: { id: number; seats: number; expiresAt: Date } | null
   /** Посещаемость (30.2.1): отметки по местам, источник и время; до отметки — все `null`. */
   attendance: RosterAttendance
+  /** Можно ли отметить посещение (тот же предикат, что у PATCH …/attendance); без денег. */
+  markable: boolean
   user: { id: number; name: string | null; telegramUsername: string | null; image: string | null }
 }
 
@@ -131,6 +134,8 @@ export interface CoachRosterRow {
   bookedAt: Date
   /** Посещаемость — не деньги: тренер её видит и отмечает. */
   attendance: RosterAttendance
+  /** Отмечаемость — не деньги: «пока нельзя отметить» без причины и без статуса оплаты. */
+  markable: boolean
   user: EventBookingRow['user']
 }
 
@@ -143,6 +148,7 @@ export function toCoachRosterRow(row: EventBookingRow): CoachRosterRow {
     waitlistSeats: row.waitlistSeats,
     bookedAt: row.bookedAt,
     attendance: row.attendance,
+    markable: row.markable,
     user: row.user,
   }
 }
@@ -654,12 +660,13 @@ export const bookingService = {
     // событие должно принадлежать организации (Task 5.13.3)
     const event = await getDb(ctx).query.events.findFirst({
       where: and(eq(events.id, eventId), eq(events.organizationId, orgId)),
-      columns: { id: true },
+      columns: { id: true, priceMode: true },
     })
     if (!event) throw new EventNotFoundError(eventId)
     const rows = await getDb(ctx)
       .select({
         id: bookings.id,
+        paymentStatus: payments.status,
         eventId: bookings.eventId,
         status: bookings.status,
         method: bookings.method,
@@ -681,6 +688,11 @@ export const bookingService = {
       })
       .from(bookings)
       .innerJoin(users, eq(users.id, bookings.userId))
+      // платёж самой записи — как в проверке отметки (attendance.ts)
+      .leftJoin(
+        payments,
+        and(eq(payments.id, bookings.paymentId), eq(payments.bookingId, bookings.id)),
+      )
       .where(and(eq(bookings.eventId, eventId), eq(bookings.organizationId, orgId)))
       .orderBy(
         sql`CASE ${bookings.status} WHEN 'confirmed' THEN 0 WHEN 'pending_payment' THEN 0 WHEN 'attended' THEN 0 WHEN 'no_show' THEN 0 WHEN 'waitlisted' THEN 1 ELSE 2 END`,
@@ -732,6 +744,7 @@ export const bookingService = {
         attendanceSeats,
         attendanceSource,
         attendanceMarkedAt,
+        paymentStatus,
         ...b
       }) => {
         const own = live.filter((p) => p.bookingId === b.id && p.incarnation === incarnation)
@@ -746,6 +759,7 @@ export const bookingService = {
             source: attendanceSource,
             markedAt: attendanceMarkedAt,
           },
+          markable: isAttendanceMarkable({ status: b.status, paymentStatus }, event.priceMode),
           user: { id: userId, name, telegramUsername, image },
         }
       },

@@ -62,9 +62,17 @@ export function windowNote(window: AttendanceWindow, tz: string): string {
 export interface AttendanceRowLike {
   id: number
   status: string
+  /** Сервер решает, можно ли отметить запись (тот же предикат, что у PATCH); денег тут нет. */
+  markable: boolean
   seats: number
   attendance: { seats: AttendanceMark[] | null; source: 'manual' | 'walk_in' | 'auto' | null }
   user: { id: number; name: string | null; telegramUsername: string | null }
+}
+
+/** Запись, из-за которой сервер отклонил пакет (422 `booking.event_not_bookable` с `bookingId`). */
+export function rejectedBookingId(e: unknown): number | undefined {
+  const id = (e as { data?: { data?: { bookingId?: unknown } } } | null)?.data?.data?.bookingId
+  return typeof id === 'number' ? id : undefined
 }
 
 /** Места из сохранённой отметки; у записей до 30.2.1 — по статусу записи; иначе не отмечено. */

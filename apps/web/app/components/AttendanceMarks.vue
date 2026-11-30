@@ -10,6 +10,7 @@ import {
   MARK_ICONS,
   MARK_LABELS,
   MARKS,
+  rejectedBookingId,
   setAllSeats,
   setSeat,
   walkInCandidates,
@@ -62,17 +63,20 @@ const blockedByEvent = computed(
   () => props.eventStatus === 'cancelled' || props.eventStatus === 'draft',
 )
 const editable = computed(() => canMarkIn(window_.value) && !blockedByEvent.value)
-// ждущая оплаты запись не отмечается: сначала оплата
-const markable = computed(() => props.rows.filter((r) => r.status !== 'pending_payment'))
-const waiting = computed(() => props.rows.filter((r) => r.status === 'pending_payment'))
+// отмечаемость решает сервер (`markable`): у тренера статус оплаты скрыт, по статусу не судим
+const markable = computed(() => props.rows.filter((r) => r.markable))
+const waiting = computed(() => props.rows.filter((r) => !r.markable))
 
 const drafts = ref<Record<number, SeatDraft>>({})
 const expanded = ref<Record<number, boolean>>({})
 const walkIns = ref<WalkInDraft[]>([])
 const walkInNames = ref<Record<number, string>>({})
+// запись, из-за которой сервер отклонил пакет: подсвечиваем строку, черновик не сбрасываем
+const rejectedId = ref<number | null>(null)
 function resetDrafts() {
   drafts.value = Object.fromEntries(props.rows.map((r) => [r.id, initialSeats(r)]))
   walkIns.value = []
+  rejectedId.value = null
 }
 resetDrafts()
 watch(() => props.rows, resetDrafts)
@@ -172,7 +176,7 @@ const ERRORS: Record<string, string> = {
   'booking.attendance_window_closed':
     'Окно отметки закрыто: прошло больше 24 часов. Попросите организатора',
   'booking.event_not_bookable':
-    'Отметить нельзя: у записи нет оплаченной доли, событие отменено или это черновик',
+    'Не удалось сохранить: одну из записей сейчас нельзя отметить. Обновите состав',
   'booking.already_booked': 'Этот игрок уже записан на событие: обновите состав',
   'booking.walk_in_not_member': 'Без записи отмечаются только активные участники группы',
   'booking.not_found': 'Запись не найдена: обновите состав',
@@ -183,6 +187,7 @@ async function save() {
   saving.value = true
   error.value = ''
   savedNote.value = ''
+  rejectedId.value = null
   try {
     const res = await $fetch<{ saved: number }>(
       `/api/organizations/${props.orgId}/events/${props.eventId}/attendance`,
@@ -191,6 +196,7 @@ async function save() {
     savedNote.value = `Посещаемость сохранена · отметок: ${res.saved}`
     emit('saved')
   } catch (e) {
+    rejectedId.value = rejectedBookingId(e) ?? null
     error.value =
       ERRORS[apiErrorCode(e) ?? ''] ?? apiErrorMessage(e, 'Не удалось сохранить отметки')
   } finally {
@@ -235,7 +241,12 @@ async function save() {
       Подтверждённых записей нет. Игрока без записи можно добавить ниже.
     </p>
     <ul v-else class="attendance__rows vt-card divide-y divide-[var(--vt-stroke)] overflow-hidden">
-      <li v-for="r in markable" :key="r.id" class="attendance__row px-3.5 py-2.5">
+      <li
+        v-for="r in markable"
+        :key="r.id"
+        class="attendance__row px-3.5 py-2.5"
+        :class="{ 'attendance__row--rejected': rejectedId === r.id }"
+      >
         <div class="flex items-center gap-2.5">
           <VtAvatar size="sm" :name="displayName(r.user)" :src="r.user.image" />
           <div class="min-w-0 flex-1">
@@ -248,7 +259,14 @@ async function save() {
                 >+{{ r.seats - 1 }}</VtChip
               >
             </div>
-            <div v-if="incompleteIds.includes(r.id)" class="text-xs text-vt-rose-ink" role="alert">
+            <div v-if="rejectedId === r.id" class="text-xs text-vt-rose-ink">
+              Эту запись сейчас нельзя отметить
+            </div>
+            <div
+              v-else-if="incompleteIds.includes(r.id)"
+              class="text-xs text-vt-rose-ink"
+              role="alert"
+            >
               Отметьте все места
             </div>
             <div v-else-if="subline(r)" class="text-xs text-vt-mute-2">{{ subline(r) }}</div>
@@ -273,7 +291,7 @@ async function save() {
         <div v-if="r.seats > 1" class="mt-1.5 pl-[42px]">
           <button
             type="button"
-            class="min-h-[32px] text-xs font-medium text-vt-mute-2 underline"
+            class="min-h-[44px] text-xs font-medium text-vt-mute-2 underline"
             :aria-expanded="!!expanded[r.id]"
             @click="expanded = { ...expanded, [r.id]: !expanded[r.id] }"
           >
@@ -349,8 +367,8 @@ async function save() {
       </li>
     </ul>
 
-    <p v-if="waiting.length > 0" class="text-xs text-vt-mute-2">
-      Не отмечаются, пока не оплачены: {{ waiting.map((r) => displayName(r.user)).join(', ') }}
+    <p v-if="waiting.length > 0" class="attendance__unmarkable text-xs text-vt-mute-2">
+      Пока нельзя отметить: {{ waiting.map((r) => displayName(r.user)).join(', ') }}
     </p>
 
     <div v-if="editable">
@@ -364,6 +382,9 @@ async function save() {
         <VtIcon name="plus" :size="16" /> Пришёл без записи
       </button>
       <div v-if="walkInOpen" class="attendance__walkin vt-card mt-2 space-y-2 p-3">
+        <p class="text-xs text-vt-mute-2">
+          Если игрок в листе ожидания, его запись станет посещением.
+        </p>
         <label class="sr-only" :for="`${uid}-q`">Найти участника группы</label>
         <input
           :id="`${uid}-q`"
@@ -435,9 +456,8 @@ async function save() {
   opacity: 0.4;
   cursor: not-allowed;
 }
-.attendance__btn--seat {
-  min-width: 36px;
-  min-height: 36px;
+.attendance__row--rejected {
+  background: var(--vt-rose-soft);
 }
 .attendance__btn.is-on.attendance__btn--attended {
   background: var(--vt-grass-soft);
