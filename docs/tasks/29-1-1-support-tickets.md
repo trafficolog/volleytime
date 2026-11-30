@@ -2,11 +2,11 @@
 id: '29.1.1'
 phase: '29'
 epic: '29.1'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
 last_reviewed: 2026-11-30
-status_note: 'Перепланирование 19.0.5 (референс 2026-11-24). Релиз v0.6.0 (D-34).'
+status_note: 'Сделано в #367 (7f9cd1ce), CI зелёный на 52adef32, ревью Opus с тестами: merge. UI — в 29.2.x и 29.3.x; доставка — 29.1.2. Решения владельца 2026-11-30 — в «Решениях реализации».'
 ref_id: 'P-22'
 complexity: XL
 impl_model: claude-opus-5-5
