@@ -12,6 +12,8 @@ export interface GroupSettings {
   /** null: отмена до начала события. */
   cancellationDeadlineHours: number | null
   seoIndex: boolean
+  /** Автоматический «не пришёл» через 24 ч после начала события (30.2.1). */
+  autoNoShow: boolean
   city: string | null
   district: string | null
   levels: PlayerLevelCode[]
