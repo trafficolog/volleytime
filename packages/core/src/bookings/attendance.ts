@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   bookings,
   db as defaultDb,
   eq,
@@ -94,6 +95,8 @@ async function recordSaved(
 
 function assertMarkableEvent(event: Event) {
   if (event.status === 'cancelled') throw new EventNotBookableError('cancelled')
+  // черновик игроки не видят: отмечать на нём некого
+  if (event.status === 'draft') throw new EventNotBookableError('draft')
   if (event.priceMode === 'split' && !event.pricingSettledAt)
     throw new EventNotBookableError('pricing not settled')
 }
@@ -294,11 +297,12 @@ export const attendanceService = {
    */
   async autoMarkNoShows(now: Date, limit = 100): Promise<number> {
     const cutoff = new Date(now.getTime() - ATTENDANCE_WINDOW_MS)
+    // в выборке только события, где есть что отмечать: в split нужна оплаченная доля. Иначе
+    // «застрявшие» события (подтверждённые записи без оплаченной доли) занимали бы весь лимит
     const due = await defaultDb
-      .selectDistinct({ id: events.id, organizationId: events.organizationId })
+      .select({ id: events.id, organizationId: events.organizationId })
       .from(events)
       .innerJoin(organizations, eq(organizations.id, events.organizationId))
-      .innerJoin(bookings, and(eq(bookings.eventId, events.id), eq(bookings.status, 'confirmed')))
       .where(
         and(
           notInArray(events.status, ['draft', 'cancelled']),
@@ -308,8 +312,18 @@ export const attendanceService = {
           ne(organizations.status, 'archived'),
           orgNotDeletedSql(events.organizationId),
           or(eq(events.priceMode, 'fixed'), isNotNull(events.pricingSettledAt)),
+          sql`EXISTS (
+            SELECT 1 FROM ${bookings}
+            LEFT JOIN ${payments}
+              ON ${payments.id} = ${bookings.paymentId} AND ${payments.bookingId} = ${bookings.id}
+            WHERE ${bookings.eventId} = ${events.id}
+              AND ${bookings.status} = 'confirmed'
+              AND (${events.priceMode} <> 'split' OR ${payments.status} = 'succeeded')
+          )`,
         ),
       )
+      // самые старые — первыми: ничто не вытесняет остальные из-за лимита
+      .orderBy(asc(events.startsAt), asc(events.id))
       .limit(limit)
     let total = 0
     for (const row of due) {

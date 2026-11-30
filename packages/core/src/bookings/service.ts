@@ -71,6 +71,7 @@ import {
 import { queuePositionsOf } from './queue-position'
 import {
   AttendanceInput,
+  type AttendanceMark,
   BookInput,
   ChangeSeatsInput,
   PageInput,
@@ -108,7 +109,15 @@ export interface EventBookingRow {
   allocatedAmount: number | null
   /** Действующее предложение места из очереди (20.3.1): места и срок, иначе `null`. */
   offer: { id: number; seats: number; expiresAt: Date } | null
+  /** Посещаемость (30.2.1): отметки по местам, источник и время; до отметки — все `null`. */
+  attendance: RosterAttendance
   user: { id: number; name: string | null; telegramUsername: string | null; image: string | null }
+}
+
+export interface RosterAttendance {
+  seats: AttendanceMark[] | null
+  source: NonNullable<Booking['attendanceSource']> | null
+  markedAt: Date | null
 }
 
 /** Строка состава для тренера без приёма оплаты (30.1.1, P-18): без сумм, способов и статусов оплаты. */
@@ -120,6 +129,8 @@ export interface CoachRosterRow {
   seats: number
   waitlistSeats: number
   bookedAt: Date
+  /** Посещаемость — не деньги: тренер её видит и отмечает. */
+  attendance: RosterAttendance
   user: EventBookingRow['user']
 }
 
@@ -131,6 +142,7 @@ export function toCoachRosterRow(row: EventBookingRow): CoachRosterRow {
     seats: row.seats,
     waitlistSeats: row.waitlistSeats,
     bookedAt: row.bookedAt,
+    attendance: row.attendance,
     user: row.user,
   }
 }
@@ -659,6 +671,9 @@ export const bookingService = {
         paymentId: bookings.paymentId,
         incarnation: bookings.incarnation,
         allocatedAmount: bookings.allocatedAmount,
+        attendanceSeats: bookings.attendanceSeats,
+        attendanceSource: bookings.attendanceSource,
+        attendanceMarkedAt: bookings.attendanceMarkedAt,
         userId: users.id,
         name: users.name,
         telegramUsername: users.telegramUsername,
@@ -707,17 +722,34 @@ export const bookingService = {
         ),
       )
     const offerByBooking = new Map(offers.map((o) => [o.bookingId, o]))
-    return rows.map(({ userId, name, telegramUsername, image, incarnation, ...b }) => {
-      const own = live.filter((p) => p.bookingId === b.id && p.incarnation === incarnation)
-      const offer = offerByBooking.get(b.id)
-      return {
-        ...b,
-        pendingPaymentIds: own.filter((p) => p.status === 'pending').map((p) => p.id),
-        paidSeats: own.filter((p) => p.status === 'succeeded').length,
-        offer: offer ? { id: offer.id, seats: offer.seats, expiresAt: offer.expiresAt } : null,
-        user: { id: userId, name, telegramUsername, image },
-      }
-    })
+    return rows.map(
+      ({
+        userId,
+        name,
+        telegramUsername,
+        image,
+        incarnation,
+        attendanceSeats,
+        attendanceSource,
+        attendanceMarkedAt,
+        ...b
+      }) => {
+        const own = live.filter((p) => p.bookingId === b.id && p.incarnation === incarnation)
+        const offer = offerByBooking.get(b.id)
+        return {
+          ...b,
+          pendingPaymentIds: own.filter((p) => p.status === 'pending').map((p) => p.id),
+          paidSeats: own.filter((p) => p.status === 'succeeded').length,
+          offer: offer ? { id: offer.id, seats: offer.seats, expiresAt: offer.expiresAt } : null,
+          attendance: {
+            seats: attendanceSeats,
+            source: attendanceSource,
+            markedAt: attendanceMarkedAt,
+          },
+          user: { id: userId, name, telegramUsername, image },
+        }
+      },
+    )
   },
 
   /** Мои брони в организации, фильтр по времени события. */
