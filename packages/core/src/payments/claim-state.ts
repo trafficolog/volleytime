@@ -3,6 +3,8 @@
  * обращения к базе: её используют статус оплаты записи, список ожидающих платежей и состав события.
  */
 export interface ClaimMarks {
+  amount: number
+  currency: string
   claimedAt: Date | null
   claimMethod: string | null
   claimRejectedAt: Date | null
@@ -11,6 +13,9 @@ export interface ClaimMarks {
 export interface ActiveClaim {
   method: 'cash' | 'transfer'
   claimedAt: Date
+  /** Сумма заявленных мест, minor units, и валюта. */
+  amount: number
+  currency: string
 }
 
 /**
@@ -22,5 +27,10 @@ export function activeClaimOf(pending: readonly ClaimMarks[]): ActiveClaim | nul
   if (pending.some((p) => p.claimRejectedAt !== null)) return null
   if (!pending.every((p) => p.claimedAt !== null)) return null
   const first = pending[0]!
-  return { method: first.claimMethod as ActiveClaim['method'], claimedAt: first.claimedAt! }
+  return {
+    method: first.claimMethod as ActiveClaim['method'],
+    claimedAt: first.claimedAt!,
+    amount: pending.reduce((sum, p) => sum + p.amount, 0),
+    currency: first.currency,
+  }
 }

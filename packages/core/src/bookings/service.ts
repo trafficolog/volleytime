@@ -708,6 +708,8 @@ export const bookingService = {
         bookingId: payments.bookingId,
         incarnation: payments.bookingIncarnation,
         status: payments.status,
+        amount: payments.amount,
+        currency: payments.currency,
         claimedAt: payments.claimedAt,
         claimMethod: payments.claimMethod,
         claimRejectedAt: payments.claimRejectedAt,

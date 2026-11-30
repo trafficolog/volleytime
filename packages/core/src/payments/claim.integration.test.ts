@@ -491,9 +491,13 @@ describe('payment claim (integration, 30.2.2)', { timeout: 60_000 }, () => {
 
     await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
     ;({ rosterRow, pendingRow } = await rowOf())
-    expect(rosterRow.paymentClaim).toMatchObject({ method: 'transfer' })
+    expect(rosterRow.paymentClaim).toMatchObject({
+      method: 'transfer',
+      amount: 1500,
+      currency: 'BYN',
+    })
     expect(rosterRow.paymentClaim!.claimedAt).toBeInstanceOf(Date)
-    expect(pendingRow.claim).toMatchObject({ method: 'transfer' })
+    expect(pendingRow.claim).toMatchObject({ method: 'transfer', amount: 1500, currency: 'BYN' })
     // тренер без флага: в строке состава нет ни заявления, ни других денег
     expect(Object.keys(toCoachRosterRow(rosterRow))).not.toContain('paymentClaim')
 
