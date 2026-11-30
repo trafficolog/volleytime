@@ -65,7 +65,7 @@ describe('migration 0054 support delivery (integration)', { timeout: 90_000 }, (
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackSupportDelivery(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -118,10 +118,10 @@ describe('migration 0054 support delivery (integration)', { timeout: 90_000 }, (
       const f = await ticketFixture(sql, 'sd-r')
       await sql`UPDATE support_tickets SET undelivered_at = now(), undelivered_reason = 'bot_blocked'
         WHERE id = ${f.ticketId}`
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0054 refused/)
+      await expect(rollbackSupportDelivery(url)).rejects.toThrow(/rollback 0054 refused/)
       expect(await applied(sql)).toBe(true)
       await sql`UPDATE support_tickets SET undelivered_at = NULL, undelivered_reason = NULL`
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackSupportDelivery(url)).toBe(TAG)
       expect(await applied(sql)).toBe(false)
       const [t] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM support_tickets`
       expect(t!.n).toBe(1)
