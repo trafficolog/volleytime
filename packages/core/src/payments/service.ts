@@ -27,6 +27,7 @@ import { collectNotification } from '../notifier/collect'
 import { syncPendingPaymentsFeed } from '../notifier/organizer-feed'
 import { getDb, type ServiceContext } from '../shared/context'
 
+import { activeClaimOf, type ClaimMarks } from './claim-state'
 import { PaymentNotFoundError, PaymentNotPendingError, PaymentNotSucceededError } from './errors'
 import { listPaymentHistory } from './history'
 
@@ -486,6 +487,9 @@ export const paymentService = {
         planName: subscriptionPlans.name,
         collectionId: collections.id,
         collectionTitle: collections.title,
+        claimedAt: payments.claimedAt,
+        claimMethod: payments.claimMethod,
+        claimRejectedAt: payments.claimRejectedAt,
       })
       .from(payments)
       .innerJoin(users, eq(users.id, payments.userId))
@@ -498,7 +502,7 @@ export const paymentService = {
       .orderBy(asc(payments.createdAt), asc(payments.id))
     const groups = new Map<
       string,
-      { first: (typeof rows)[number]; amount: number; paymentIds: number[] }
+      { first: (typeof rows)[number]; amount: number; paymentIds: number[]; marks: ClaimMarks[] }
     >()
     for (const r of rows) {
       const key =
@@ -509,9 +513,10 @@ export const paymentService = {
       if (group) {
         group.amount += r.amount
         group.paymentIds.push(r.id)
-      } else groups.set(key, { first: r, amount: r.amount, paymentIds: [r.id] })
+        group.marks.push(r)
+      } else groups.set(key, { first: r, amount: r.amount, paymentIds: [r.id], marks: [r] })
     }
-    return [...groups.values()].map(({ first: r, amount, paymentIds }) => ({
+    return [...groups.values()].map(({ first: r, amount, paymentIds, marks }) => ({
       id: r.id,
       amount,
       seats: paymentIds.length,
@@ -531,6 +536,8 @@ export const paymentService = {
       plan: r.planName ? { name: r.planName } : null,
       // взнос в сбор (21.2.4): подтверждение и отклонение — те же маршруты платежа
       collection: r.collectionId ? { id: r.collectionId, title: r.collectionTitle! } : null,
+      // «Я оплатил» (30.2.2): действующее заявление игрока; отклонённого и неполного нет
+      claim: r.bookingId !== null ? activeClaimOf(marks) : null,
     }))
   },
 

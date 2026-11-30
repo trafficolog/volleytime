@@ -35,6 +35,7 @@ import {
   writeBookingCreatedFeed,
 } from '../notifier/organizer-feed'
 import { organizationService } from '../organizations/service'
+import { activeClaimOf, type ActiveClaim } from '../payments/claim-state'
 import { paymentService } from '../payments/service'
 import { canManageContent } from '../permissions/policies'
 import { schedulerEnabled } from '../scheduler/capability'
@@ -106,6 +107,8 @@ export interface EventBookingRow {
   pendingPaymentIds: number[]
   /** Места, оплаченные живыми `succeeded`-платежами (без мест абонемента). */
   paidSeats: number
+  /** «Я оплатил» (30.2.2): действующее заявление игрока на ждущие места; тренеру без флага не отдаётся. */
+  paymentClaim: ActiveClaim | null
   /** Зафиксированная доля split (у отменённой записи — возвращается при отмене события). */
   allocatedAmount: number | null
   /** Действующее предложение места из очереди (20.3.1): места и срок, иначе `null`. */
@@ -705,6 +708,9 @@ export const bookingService = {
         bookingId: payments.bookingId,
         incarnation: payments.bookingIncarnation,
         status: payments.status,
+        claimedAt: payments.claimedAt,
+        claimMethod: payments.claimMethod,
+        claimRejectedAt: payments.claimRejectedAt,
       })
       .from(payments)
       .where(
@@ -753,6 +759,7 @@ export const bookingService = {
           ...b,
           pendingPaymentIds: own.filter((p) => p.status === 'pending').map((p) => p.id),
           paidSeats: own.filter((p) => p.status === 'succeeded').length,
+          paymentClaim: activeClaimOf(own.filter((p) => p.status === 'pending')),
           offer: offer ? { id: offer.id, seats: offer.seats, expiresAt: offer.expiresAt } : null,
           attendance: {
             seats: attendanceSeats,
