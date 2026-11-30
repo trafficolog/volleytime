@@ -17,7 +17,7 @@ import {
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { isAttendanceMarkable } from '../bookings/markable'
-import { bookingService } from '../bookings/service'
+import { bookingService, toCoachRosterRow } from '../bookings/service'
 import { eventPricingService } from '../events/pricing-service'
 import { eventService } from '../events/service'
 import { ledgerService } from '../ledger/service'
@@ -472,5 +472,40 @@ describe('payment claim (integration, 30.2.2)', { timeout: 60_000 }, () => {
     const [p] = await livePayments(b.id)
     expect(p!.status).toBe('pending')
     expect(await incomesOf([p!.id])).toHaveLength(0)
+  })
+
+  it('pending list and roster carry the active claim; the coach roster row has none', async () => {
+    const b = await book(playerId)
+    const rowOf = async () => {
+      const rosterRow = (await bookingService.listByEvent(as(ownerId), orgId, eventId)).find(
+        (r) => r.id === b.id,
+      )!
+      const pendingRow = (await paymentService.listPending(as(ownerId), orgId)).find(
+        (r) => r.bookingId === b.id,
+      )!
+      return { rosterRow, pendingRow }
+    }
+    let { rosterRow, pendingRow } = await rowOf()
+    expect(rosterRow.paymentClaim).toBeNull()
+    expect(pendingRow.claim).toBeNull()
+
+    await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
+    ;({ rosterRow, pendingRow } = await rowOf())
+    expect(rosterRow.paymentClaim).toMatchObject({ method: 'transfer' })
+    expect(rosterRow.paymentClaim!.claimedAt).toBeInstanceOf(Date)
+    expect(pendingRow.claim).toMatchObject({ method: 'transfer' })
+    // тренер без флага: в строке состава нет ни заявления, ни других денег
+    expect(Object.keys(toCoachRosterRow(rosterRow))).not.toContain('paymentClaim')
+
+    await paymentClaimService.decide(as(organizerId), orgId, b.id, { decision: 'reject' })
+    ;({ rosterRow, pendingRow } = await rowOf())
+    expect(rosterRow.paymentClaim).toBeNull()
+    expect(pendingRow.claim).toBeNull()
+
+    await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'cash' })
+    await paymentClaimService.withdraw(as(playerId), orgId, b.id)
+    ;({ rosterRow, pendingRow } = await rowOf())
+    expect(rosterRow.paymentClaim).toBeNull()
+    expect(pendingRow.claim).toBeNull()
   })
 })
