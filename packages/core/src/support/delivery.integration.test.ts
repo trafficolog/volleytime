@@ -13,7 +13,7 @@ import {
   users,
 } from '@volley-time/db'
 import { grantPlatformRole, truncateAll } from '@volley-time/db/test-utils'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { DeliveryError } from '../notifier/delivery-error'
 import { setNotifierTransport } from '../notifier/service'
@@ -381,6 +381,112 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
     expect(await supportService.solveFromBot(await tgOf(author), t.id)).toBe('solved')
     expect(await supportService.solveFromBot(await tgOf(author), t.id)).toBe('solved')
     expect((await ticketRow(t.id)).status).toBe('solved')
+  })
+
+  describe('round 1: critical only for the support reply, email safety, inactive author', () => {
+    const night = at('2026-12-01T03:00:00') // 03:00 по Минску
+    const QUIET = { quietHoursStart: 22 * 60, quietHoursEnd: 7 * 60 }
+
+    it('a ticket at 03:00 waits for the staff quiet hours to end; then it is delivered', async () => {
+      await db.update(users).set(QUIET).where(eq(users.id, support))
+      clock = night.getTime()
+      await create(author)
+      await deliver()
+      expect(await to(support)).toEqual([])
+      // не отключено навсегда: после 07:00 уходит
+      await deliver(5 * 3600_000)
+      expect(await to(support)).toHaveLength(1)
+      // админ без тихих часов получил сразу
+      expect(await to(admin)).toHaveLength(1)
+    })
+
+    it('«Обращение принято» and status changes respect the author quiet hours; the support reply does not', async () => {
+      await db.update(users).set(QUIET).where(eq(users.id, author))
+      clock = night.getTime()
+      const t = await create(author)
+      await deliver()
+      expect((await to(author)).map((p) => p.text).join('\n')).not.toContain('Обращение принято')
+      await reply(t.id, 'Ночной ответ')
+      await deliver()
+      const texts = (await to(author)).map((p) => p.text).join('\n')
+      expect(texts).toContain('Ночной ответ')
+      expect(texts).not.toContain('Обращение принято')
+      await deliver(5 * 3600_000)
+      expect((await to(author)).map((p) => p.text).join('\n')).toContain('Обращение принято')
+    })
+
+    describe('production console driver', () => {
+      const saved = { node: process.env.NODE_ENV, driver: process.env.EMAIL_DRIVER }
+      const restore = () => {
+        if (saved.node === undefined) delete process.env.NODE_ENV
+        else process.env.NODE_ENV = saved.node
+        if (saved.driver === undefined) delete process.env.EMAIL_DRIVER
+        else process.env.EMAIL_DRIVER = saved.driver
+      }
+      afterEach(restore)
+
+      it.each([['console'], [undefined]])(
+        'EMAIL_DRIVER=%s in production: no letter, no live link, «не доставлено»',
+        async (driver) => {
+          ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
+          if (driver === undefined) delete process.env.EMAIL_DRIVER
+          else process.env.EMAIL_DRIVER = driver
+          const t = await create(author)
+          mode = 'blocked'
+          await deliver()
+          expect(emails).toEqual([])
+          expect(await db.select().from(supportTicketLinks)).toEqual([])
+          expect((await ticketRow(t.id)).undeliveredReason).toBe('bot_blocked')
+          const jobs = await db
+            .select()
+            .from(scheduledJobs)
+            .where(eq(scheduledJobs.kind, 'support_ticket_received'))
+          expect(jobs[0]!.lastError).toBe('email_unavailable_in_production')
+        },
+      )
+
+      it('a non-console driver in production still sends', async () => {
+        ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
+        process.env.EMAIL_DRIVER = 'smtp'
+        await create(author)
+        mode = 'blocked'
+        await deliver()
+        expect(emails).toHaveLength(1)
+      })
+    })
+
+    it('a link is revoked when the letter fails to send; the retry issues a fresh one', async () => {
+      let fail = true
+      setSupportEmailSender(async (m) => {
+        if (fail) throw new Error('smtp down')
+        emails.push(m)
+      })
+      await create(author)
+      mode = 'blocked'
+      const first = await deliver()
+      expect(first.retried).toBe(1)
+      const links = await db.select().from(supportTicketLinks)
+      expect(links).toHaveLength(1)
+      expect(links[0]!.revokedAt).not.toBeNull()
+      fail = false
+      await deliver(60_000)
+      expect(emails).toHaveLength(1)
+      const all = await db.select().from(supportTicketLinks)
+      expect(all.filter((l) => l.revokedAt === null)).toHaveLength(1)
+    })
+
+    it('an author disabled after the ticket was created gets nothing, by bot or by email', async () => {
+      const t = await create(author)
+      await db.update(users).set({ isActive: false }).where(eq(users.id, author))
+      await reply(t.id)
+      mode = 'blocked'
+      await deliver()
+      expect(await to(author)).toEqual([])
+      expect(emails).toEqual([])
+      expect(await db.select().from(supportTicketLinks)).toEqual([])
+      // отключённый автор — не «не доставлено» из-за канала
+      expect((await ticketRow(t.id)).undeliveredAt).toBeNull()
+    })
   })
 
   describe('email link', () => {

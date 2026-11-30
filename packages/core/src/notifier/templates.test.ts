@@ -307,3 +307,18 @@ describe('ownership transfer templates (21.4.7)', () => {
     expect(renderMessage('group_page_restored', p).text).toContain('Решение администрации снято')
   })
 })
+
+describe('support reply template (29.1.2)', () => {
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+
+  it('truncates by code points, never splitting a surrogate pair at the limit', () => {
+    const body = `${'a'.repeat(3499)}😀${'b'.repeat(50)}`
+    const m = renderMessage('support_reply', { replyText: body, ticketNumber: 'S-0001' })
+    expect(m.text).not.toMatch(lone)
+    expect(m.text).toContain(`${'a'.repeat(3499)}😀…`)
+    expect(m.text).not.toContain('b')
+    const exact = renderMessage('support_reply', { replyText: `${'a'.repeat(3499)}😀` })
+    expect(exact.text).toContain('😀')
+    expect(exact.text).not.toContain('…')
+  })
+})
