@@ -20,8 +20,8 @@ defineRouteMeta({
             required: ['kind', 'body'],
             properties: {
               kind: { type: 'string', enum: ['support', 'internal'] },
-              body: { type: 'string', maxLength: 4000 },
-              clientKey: { type: 'string', maxLength: 64 },
+              body: { type: 'string' },
+              clientKey: { type: 'string' },
             },
           },
         },

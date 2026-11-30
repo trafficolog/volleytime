@@ -22,7 +22,7 @@ defineRouteMeta({
         },
       },
       { in: 'query', name: 'assignee', schema: { type: 'string' } },
-      { in: 'query', name: 'q', schema: { type: 'string', maxLength: 100 } },
+      { in: 'query', name: 'q', schema: { type: 'string' } },
     ],
     responses: {
       200: { description: 'PlatformSupportTicketList: { items }' },

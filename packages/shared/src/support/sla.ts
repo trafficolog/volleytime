@@ -52,7 +52,11 @@ function formatter(tz: string): Intl.DateTimeFormat {
 }
 
 function localParts(at: Date, tz: string): LocalParts & { seconds: number } {
-  const p = Object.fromEntries(formatter(tz).formatToParts(at).map((x) => [x.type, x.value]))
+  const p = Object.fromEntries(
+    formatter(tz)
+      .formatToParts(at)
+      .map((x) => [x.type, x.value]),
+  )
   const y = Number(p.year)
   const m = Number(p.month)
   const d = Number(p.day)

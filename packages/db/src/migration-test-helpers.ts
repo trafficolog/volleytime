@@ -32,7 +32,8 @@ async function columnApplied(url: string, table: string, column: string): Promis
  */
 export async function rollbackSupportTickets(url: string): Promise<string> {
   const tag = await rollbackLastMigration(url)
-  if (tag !== '0052_support_tickets') throw new Error(`expected 0052 to roll back first, got ${tag}`)
+  if (tag !== '0052_support_tickets')
+    throw new Error(`expected 0052 to roll back first, got ${tag}`)
   return tag
 }
 

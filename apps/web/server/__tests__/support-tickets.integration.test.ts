@@ -192,9 +192,7 @@ describe('support tickets API (29.1.1)', () => {
     const byTopic = await request('GET', '/api/platform/support/tickets?q=оплата', {
       user: support,
     })
-    expect((byTopic.body as { items: { id: number }[] }).items.map((i) => i.id)).toEqual([
-      ticketId,
-    ])
+    expect((byTopic.body as { items: { id: number }[] }).items.map((i) => i.id)).toEqual([ticketId])
   })
 
   it('solve and the closed ticket: support reply to a solved ticket is 409', async () => {

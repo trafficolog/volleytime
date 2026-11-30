@@ -19,8 +19,8 @@ defineRouteMeta({
             type: 'object',
             properties: {
               status: { type: 'string', enum: ['new', 'in_progress', 'answered', 'solved'] },
-              assigneeUserId: { type: 'integer', nullable: true },
-              topic: { type: 'string', maxLength: 120 },
+              assigneeUserId: { type: 'integer' },
+              topic: { type: 'string' },
             },
           },
         },
