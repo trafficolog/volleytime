@@ -34,6 +34,8 @@ import { OrganizationError } from '../organizations/errors'
 import { assertRootAdmin } from '../permissions/root'
 import { type ServiceContext, getDb, inTransaction } from '../shared/context'
 
+import { isSmtpConfigured } from './smtp-status'
+
 /** TTL кэша настроек (ADR-22-3-1): устаревание до 30 с принято владельцем. */
 const CACHE_TTL_MS = PLATFORM_SETTINGS_APPLY_DELAY_SECONDS * 1000
 /** Ошибка чтения не кэшируется дольше: кратковременный сбой не держит умолчания 30 с. */
@@ -133,7 +135,7 @@ export function buildReadonlyStatus(
     integrations: {
       telegramBot: Boolean(env.TELEGRAM_BOT_TOKEN),
       telegramLoginWidget: env.TELEGRAM_LOGIN_WIDGET_ENABLED === 'true',
-      smtp: env.EMAIL_DRIVER === 'unisender',
+      smtp: isSmtpConfigured(env),
       sentry: Boolean(env.SENTRY_DSN_WEB || env.SENTRY_DSN),
       scheduler: env.SCHEDULER_ENABLED === 'true',
     },

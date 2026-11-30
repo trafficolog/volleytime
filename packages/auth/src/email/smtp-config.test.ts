@@ -92,7 +92,8 @@ describe('smtpConfigFromEnv', () => {
       SMTP_TLS: 'none',
       SMTP_FROM_ADDRESS: 'dev@example.test',
     }
-    expect(smtpConfigFromEnv(dev)).toMatchObject({ tls: 'none', user: undefined })
+    expect(smtpConfigFromEnv(dev)).toMatchObject({ tls: 'none' })
+    expect(smtpConfigFromEnv(dev).user).toBeUndefined()
     expect(() => smtpConfigFromEnv({ ...dev, SMTP_USER: 'u' })).toThrow(
       expect.objectContaining({ variables: ['SMTP_PASSWORD'] }),
     )
