@@ -4,7 +4,9 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -12,6 +14,7 @@ import {
   organizations,
   platformStaff,
   sql,
+  supportTicketLinks,
   supportTicketMessages,
   supportTickets,
   users,
@@ -42,6 +45,7 @@ import {
   type SupportTicketList,
   type SupportTicketStatus,
   type SupportTicketView,
+  type SupportUndeliveredReason,
 } from '@volley-time/shared'
 import { z } from 'zod'
 
@@ -53,20 +57,25 @@ import { normalizeRole } from '../permissions/policies'
 import { assertRootAdmin } from '../permissions/root'
 import { getDb, inTransaction, systemContext, type ServiceContext } from '../shared/context'
 
+import { SUPPORT_TOKEN_RE, hashSupportToken } from './delivery'
+
 import {
   SupportAssigneeInvalidError,
+  SupportLinkInvalidError,
   SupportOrganizationUnavailableError,
   SupportTicketClosedError,
   SupportTicketNotFoundError,
   SupportTicketSolvedError,
 } from './errors'
+import { notifySupportAuthor, notifySupportTeam } from './notify'
 
 /**
  * Обращения в поддержку (29.1.1, P-22). Пользователь видит свои обращения; владелец группы —
  * обращения своей группы (только чтение). Команда платформы (политика `support`: Owner, Admin,
  * Support) ведёт очередь. Внутренние заметки и имена сотрудников в API пользователя не попадают.
  * Срок первого ответа — 4 рабочих часа (`addSupportHours`), считается при создании и хранится.
- * Каждая смена статуса, исполнителя и темы пишется в журнал (R-07). Доставка уведомлений — 29.1.2.
+ * Каждая смена статуса, исполнителя и темы пишется в журнал (R-07). Уведомления (29.1.2) ставятся
+ * в журнал `scheduled_jobs` в той же транзакции (`./notify`), отправка — планировщиком после коммита.
  */
 
 export interface SupportClock {
@@ -119,6 +128,8 @@ const QueueQuery = z.object({
   status: z.enum(['open', 'all', ...SUPPORT_TICKET_STATUSES]).default('open'),
   assignee: z.union([z.enum(['me', 'none']), z.coerce.number().int().positive()]).optional(),
   q: z.string().trim().max(100).optional(),
+  /** Только «не доставлено» (29.1.2, R-12). */
+  undelivered: z.enum(['1', 'true']).optional(),
 })
 
 const author = alias(users, 'support_author')
@@ -196,9 +207,9 @@ function canReopen(t: SupportTicketRow, now: Date) {
   )
 }
 
-function userView(row: LoadedTicket, viewerId: number, now: Date): SupportTicketView {
+function userView(row: LoadedTicket, viewerId: number | null, now: Date): SupportTicketView {
   const t = row.t
-  const mine = t.authorUserId === viewerId
+  const mine = viewerId !== null && t.authorUserId === viewerId
   return {
     id: t.id,
     number: formatSupportTicketNumber(t.number),
@@ -248,6 +259,13 @@ function platformRow(row: LoadedTicket, now: Date): PlatformSupportTicketRow {
     ),
     autocloseWarnedAt: iso(t.autocloseWarnedAt),
     lastMessageAt: t.lastMessageAt.toISOString(),
+    undelivered:
+      t.undeliveredAt && t.undeliveredReason
+        ? {
+            at: t.undeliveredAt.toISOString(),
+            reason: t.undeliveredReason as SupportUndeliveredReason,
+          }
+        : null,
   }
 }
 
@@ -285,7 +303,7 @@ async function loadMessages(
 async function userDetail(
   db: DbOrTx,
   id: number,
-  viewerId: number,
+  viewerId: number | null,
   now: Date,
 ): Promise<SupportTicketDetail> {
   const [row] = await loadTickets(db, eq(supportTickets.id, id))
@@ -419,6 +437,8 @@ export const supportService = {
         body: data.body,
         createdAt: now,
       })
+      await notifySupportAuthor(db, t, 'support_ticket_received', 'created', now)
+      await notifySupportTeam(db, t, 'support_staff_new_ticket', 'created', now)
       await auditService.record(tx, {
         action: AUDIT_ACTIONS.SUPPORT_TICKET_CREATED,
         entityType: 'support_ticket',
@@ -493,14 +513,18 @@ export const supportService = {
       if (await existingMessage(db, t.id, data.clientKey))
         return userDetail(db, t.id, ctx.userId, now)
       if (t.status === 'solved' && !canReopen(t, now)) throw new SupportTicketClosedError()
-      await db.insert(supportTicketMessages).values({
-        ticketId: t.id,
-        kind: 'user',
-        authorUserId: ctx.userId,
-        body: data.body,
-        clientKey: data.clientKey ?? null,
-        createdAt: now,
-      })
+      const [m] = await db
+        .insert(supportTicketMessages)
+        .values({
+          ticketId: t.id,
+          kind: 'user',
+          authorUserId: ctx.userId,
+          body: data.body,
+          clientKey: data.clientKey ?? null,
+          createdAt: now,
+        })
+        .returning({ id: supportTicketMessages.id })
+      await notifySupportTeam(db, t, 'support_staff_user_reply', `message:${m!.id}`, now)
       const next: SupportTicketStatus =
         t.status === 'solved' || t.status === 'answered' ? 'in_progress' : t.status
       await db
@@ -512,7 +536,7 @@ export const supportService = {
     })
   },
 
-  /** Автор закрывает обращение сам; повторный вызов ничего не меняет. */
+  /** Автор закрывает обращение сам; повторный вызов ничего не меняет. Своё действие не уведомляет. */
   async solve(
     ctx: ServiceContext,
     id: number,
@@ -531,6 +555,59 @@ export const supportService = {
       }
       return userDetail(db, t.id, ctx.userId, now)
     })
+  },
+
+  /**
+   * Кнопка бота «Вопрос решён» (29.1.2): автор по Telegram id нажавшего. Id обращения из
+   * `callback_data` не доверяем — чужое, несуществующее обращение или неизвестный Telegram id
+   * дают `not_found` без изменений. Повтор — `solved`.
+   */
+  async solveFromBot(
+    telegramId: string,
+    ticketId: number,
+    opts: SupportClock = {},
+  ): Promise<'solved' | 'not_found'> {
+    if (!/^\d{1,15}$/.test(telegramId)) return 'not_found'
+    const [u] = await getDb(systemContext())
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.telegramUserId, BigInt(telegramId)), eq(users.isActive, true)))
+    if (!u) return 'not_found'
+    try {
+      await supportService.solve({ userId: u.id }, ticketId, opts)
+      return 'solved'
+    } catch (e) {
+      if (e instanceof SupportTicketNotFoundError) return 'not_found'
+      throw e
+    }
+  },
+}
+
+export const supportLinkService = {
+  /**
+   * Переписка по ссылке из письма (`GET /api/support/t/{token}`, 29.1.2): только чтение, без
+   * внутренних заметок и имён сотрудников. Первое открытие гасит ссылку атомарным UPDATE, поэтому
+   * параллельные открытия получат переписку один раз. Неизвестная, истёкшая, использованная и
+   * отозванная ссылка — одинаковый 404 `support.link_invalid`.
+   */
+  async open(token: string, opts: SupportClock = {}): Promise<SupportTicketDetail> {
+    if (!SUPPORT_TOKEN_RE.test(token)) throw new SupportLinkInvalidError()
+    const now = opts.now ?? new Date()
+    const db = getDb(systemContext())
+    const [link] = await db
+      .update(supportTicketLinks)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(supportTicketLinks.tokenHash, hashSupportToken(token)),
+          isNull(supportTicketLinks.usedAt),
+          isNull(supportTicketLinks.revokedAt),
+          gt(supportTicketLinks.expiresAt, now),
+        ),
+      )
+      .returning({ ticketId: supportTicketLinks.ticketId })
+    if (!link) throw new SupportLinkInvalidError()
+    return userDetail(db, link.ticketId, null, now)
   },
 }
 
@@ -568,6 +645,7 @@ export const platformSupportService = {
     else if (q.assignee === 'none') filters.push(isNull(supportTickets.assigneeUserId))
     else if (typeof q.assignee === 'number')
       filters.push(eq(supportTickets.assigneeUserId, q.assignee))
+    if (q.undelivered) filters.push(isNotNull(supportTickets.undeliveredAt))
     if (q.q) {
       const number = /^(?:S-?)?(\d{1,9})$/i.exec(q.q)
       filters.push(
@@ -615,15 +693,23 @@ export const platformSupportService = {
       const t = await lockTicket(db, id)
       if (await existingMessage(db, t.id, data.clientKey)) return staffDetail(db, t.id, now)
       if (data.kind === 'support' && t.status === 'solved') throw new SupportTicketSolvedError()
-      await db.insert(supportTicketMessages).values({
-        ticketId: t.id,
-        kind: data.kind,
-        authorUserId: ctx.userId,
-        body: data.body,
-        clientKey: data.clientKey ?? null,
-        createdAt: now,
-      })
+      const [m] = await db
+        .insert(supportTicketMessages)
+        .values({
+          ticketId: t.id,
+          kind: data.kind,
+          authorUserId: ctx.userId,
+          body: data.body,
+          clientKey: data.clientKey ?? null,
+          // ответ поддержки ждёт доставки автору; внутренняя заметка не уведомляет никого
+          deliveryStatus: data.kind === 'support' ? 'pending' : null,
+          createdAt: now,
+        })
+        .returning({ id: supportTicketMessages.id })
       if (data.kind === 'support') {
+        await notifySupportAuthor(db, t, 'support_reply', `message:${m!.id}`, now, {
+          messageId: m!.id,
+        })
         const set: Partial<typeof supportTickets.$inferInsert> = {
           ...statusFields(t.status, 'answered', now),
           // повторный ответ в «есть ответ» продлевает срок автозакрытия
@@ -685,6 +771,15 @@ export const platformSupportService = {
       if (status !== t.status) {
         Object.assign(set, statusFields(t.status, status, now))
         await recordStatus(tx, t, status)
+        // строка заблокирована: одинаковые параллельные изменения дают одно уведомление
+        await notifySupportAuthor(
+          db,
+          t,
+          status === 'solved' ? 'support_closed' : 'support_status_changed',
+          `status:${status}:${now.getTime()}`,
+          now,
+          { ticketStatus: status },
+        )
       }
       if (data.topic !== undefined && data.topic !== t.topic) {
         set.topic = data.topic
@@ -708,7 +803,7 @@ export const platformSupportService = {
 
 /**
  * Автозакрытие (планировщик): «есть ответ» без реакции 2 дня — отметка `autoclose_warned_at`
- * (предупреждение за сутки; отправка в бот — 29.1.2), ещё через сутки после отметки — «решено» с
+ * и «Закроем через сутки» автору (29.1.2) в одной транзакции, ещё через сутки после отметки — «решено» с
  * системным сообщением и записью журнала. Обе операции выбирают строки по состоянию на `now` и
  * идемпотентны: повторный и параллельный проходы не ставят вторую отметку и не закрывают дважды.
  */
@@ -717,20 +812,32 @@ export async function runSupportAutoClose(
 ): Promise<{ warned: number[]; solved: number[] }> {
   const ctx = systemContext()
   const db = getDb(ctx)
-  const warned = await db
-    .update(supportTickets)
-    .set({ autocloseWarnedAt: now })
-    .where(
-      and(
-        eq(supportTickets.status, 'answered'),
-        isNull(supportTickets.autocloseWarnedAt),
-        lte(
-          supportTickets.answeredAt,
-          new Date(now.getTime() - SUPPORT_AUTOCLOSE_WARN_DAYS * DAY_MS),
+  const warned = await inTransaction(ctx, async (tx) => {
+    const txDb = getDb(tx)
+    const rows = await txDb
+      .update(supportTickets)
+      .set({ autocloseWarnedAt: now })
+      .where(
+        and(
+          eq(supportTickets.status, 'answered'),
+          isNull(supportTickets.autocloseWarnedAt),
+          lte(
+            supportTickets.answeredAt,
+            new Date(now.getTime() - SUPPORT_AUTOCLOSE_WARN_DAYS * DAY_MS),
+          ),
         ),
-      ),
-    )
-    .returning({ id: supportTickets.id })
+      )
+      .returning()
+    for (const t of rows)
+      await notifySupportAuthor(
+        txDb,
+        t,
+        'support_autoclose_warning',
+        `warned:${now.getTime()}`,
+        now,
+      )
+    return rows
+  })
   const solved = await inTransaction(ctx, async (tx) => {
     const txDb = getDb(tx)
     const due = await txDb
@@ -761,6 +868,10 @@ export async function runSupportAutoClose(
         createdAt: now,
       })
       await recordStatus(tx, t, 'solved', { reason: 'autoclose' })
+      await notifySupportAuthor(txDb, t, 'support_closed', `autoclose:${now.getTime()}`, now, {
+        ticketStatus: 'solved',
+        autoclose: true,
+      })
     }
     return due.map((t) => t.id)
   })

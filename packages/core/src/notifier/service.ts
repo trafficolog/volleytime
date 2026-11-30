@@ -27,8 +27,8 @@ export interface Notification {
   params: TemplateParams
 }
 
-/** База Mini App для кнопок уведомлений. */
-function webUrl(): string {
+/** База Mini App для кнопок уведомлений (и ссылок поддержки, 29.1.2). */
+export function webUrl(): string {
   return (process.env.NUXT_PUBLIC_WEB_URL || process.env.WEB_URL || '').replace(/\/+$/, '')
 }
 

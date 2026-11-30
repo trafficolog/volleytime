@@ -21,8 +21,13 @@ import type { NotifyPayload } from '../notifier/types'
 import { organizationService } from '../organizations'
 import { MAX_ATTEMPTS, processDueJobs } from '../scheduler/journal'
 
-import { setSupportEmailSender, supportLinkService } from './delivery'
-import { platformSupportService, runSupportAutoClose, supportService } from './service'
+import { setSupportEmailSender } from './delivery'
+import {
+  platformSupportService,
+  runSupportAutoClose,
+  supportLinkService,
+  supportService,
+} from './service'
 
 const at = (local: string) => new Date(`${local}+03:00`)
 const DAY = 86_400_000
@@ -182,14 +187,24 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
     const t = await create(author)
     await deliver()
     sent = []
-    await supportService.postMessage({ userId: author }, t.id, { body: 'Ещё вопрос' })
+    await supportService.postMessage(
+      { userId: author },
+      t.id,
+      { body: 'Ещё вопрос' },
+      { now: new Date(clock) },
+    )
     await deliver()
     expect(await to(support)).toHaveLength(1)
     expect(await to(admin)).toHaveLength(1)
     await reply(t.id) // отвечающий становится исполнителем
     await deliver()
     sent = []
-    await supportService.postMessage({ userId: author }, t.id, { body: 'И ещё' })
+    await supportService.postMessage(
+      { userId: author },
+      t.id,
+      { body: 'И ещё' },
+      { now: new Date(clock) },
+    )
     await deliver()
     expect(await to(support)).toHaveLength(1)
     expect((await to(support))[0]!.text).toContain('Ответ пользователя')
@@ -211,7 +226,9 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
     const links = await db.select().from(supportTicketLinks)
     expect(links).toHaveLength(1)
     expect(links[0]!.tokenHash).toBe(createHash('sha256').update(link![1]!).digest('hex'))
-    expect(links[0]!.expiresAt.getTime() - clock).toBe(30 * DAY)
+    // срок — 30 дней от момента отправки (часы прохода идут вперёд на время самого прохода)
+    expect(links[0]!.expiresAt.getTime() - clock - 30 * DAY).toBeLessThan(60_000)
+    expect(links[0]!.expiresAt.getTime() - clock - 30 * DAY).toBeGreaterThanOrEqual(0)
     await reply(t.id)
     await deliver()
     const [m] = await db
@@ -294,8 +311,18 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
     await deliver()
     sent = []
     await Promise.all([
-      platformSupportService.update({ userId: support }, t.id, { status: 'solved' }),
-      platformSupportService.update({ userId: admin }, t.id, { status: 'solved' }),
+      platformSupportService.update(
+        { userId: support },
+        t.id,
+        { status: 'solved' },
+        { now: new Date(clock) },
+      ),
+      platformSupportService.update(
+        { userId: admin },
+        t.id,
+        { status: 'solved' },
+        { now: new Date(clock) },
+      ),
     ])
     await deliver()
     const closed = (await to(author)).filter((p) => p.text.includes('закрыто'))
@@ -303,8 +330,13 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
     const u = await create(author)
     await deliver()
     sent = []
-    await platformSupportService.update({ userId: support }, u.id, { status: 'in_progress' })
-    await supportService.solve({ userId: author }, u.id)
+    await platformSupportService.update(
+      { userId: support },
+      u.id,
+      { status: 'in_progress' },
+      { now: new Date(clock) },
+    )
+    await supportService.solve({ userId: author }, u.id, { now: new Date(clock) })
     await deliver()
     const texts = (await to(author)).map((p) => p.text)
     expect(texts).toHaveLength(1)

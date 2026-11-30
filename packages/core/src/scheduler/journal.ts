@@ -21,6 +21,12 @@ import { quietHoursEnd } from '../notifier/quiet-hours'
 import { notifierService } from '../notifier/service'
 import type { NotificationType, TemplateParams } from '../notifier/templates'
 import { isPlayerFeatureOffForNotification } from '../player-features/service'
+import {
+  deliverSupportJob,
+  isSupportNotification,
+  supportJobFailed,
+  type SupportJobParams,
+} from '../support/delivery'
 
 /**
  * Проверка актуальности перед отправкой: состояние могло измениться между постановкой задачи и
@@ -430,6 +436,26 @@ export async function processDueJobs(
             await noteDelivery(db, job, { deliveryStatus: 'skipped', lastError: reason })
           summary[counter]++
         }
+        // поддержка (29.1.2): свой канал (бот → письмо → «не доставлено»), критичное — без тихих часов
+        if (isSupportNotification(job.kind)) {
+          const out = await deliverSupportJob(
+            db,
+            job.kind,
+            userId,
+            params as SupportJobParams,
+            clock,
+          )
+          await finish(db, job, {
+            status: out.status,
+            completedAt: clock(),
+            lastError: out.lastError,
+          })
+          if (out.status === 'done') {
+            summary.sent++
+            if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs))
+          } else summary.skipped++
+          continue
+        }
         if (!(await isActual(db, check, clock()))) {
           await skip('stale')
           continue
@@ -505,6 +531,8 @@ export async function processDueJobs(
             deliveryStatus: terminal ? 'failed' : 'pending',
             lastError: message,
           })
+        if (terminal && isSupportNotification(job.kind))
+          await supportJobFailed(db, job.kind, job.payload.params as SupportJobParams, at)
         if (terminal) {
           summary.failed++
           console.error('[scheduler] notification failed permanently', { jobId: job.id })
