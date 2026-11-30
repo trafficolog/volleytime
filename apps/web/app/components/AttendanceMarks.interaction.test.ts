@@ -236,6 +236,9 @@ describe('AttendanceMarks', () => {
     ])
     expect(w.find('button[aria-label="Пришёл: Никита"]').exists()).toBe(false)
     expect(w.text()).toContain('Пока нельзя отметить: Никита')
+    // причина — нейтральная подсказка, без слов об оплате
+    expect(w.get('.attendance__unmarkable').text()).toContain('запись ещё не подтверждена')
+    expect(w.get('.attendance__unmarkable').text()).not.toMatch(/оплат/i)
   })
 
   it('trusts `markable`, not the status: a coach sees an unpaid booking as confirmed', async () => {
@@ -288,5 +291,66 @@ describe('AttendanceMarks', () => {
   it('keeps every mark button at least 44x44 (per-seat ones included)', () => {
     const src = readFileSync(join(__dirname, 'AttendanceMarks.vue'), 'utf8')
     expect(src).not.toMatch(/min-(width|height):\s*36px/)
+  })
+
+  it('closed window for a coach: static marks with a hint, no save button, no disabled buttons', () => {
+    vi.setSystemTime(at(30))
+    const w = mountMarks({ manager: false }, [
+      row(1, 'Артём', {
+        status: 'attended',
+        attendance: { seats: ['late'], source: 'manual', markedAt: START },
+      }),
+      row(2, 'Никита'),
+    ])
+    expect(w.text()).toContain('Окно отметки закрыто')
+    expect(save(w)).toBeUndefined()
+    expect(w.findAll('.attendance__btn')).toHaveLength(0)
+    const rows = w.findAll('.attendance__row')
+    expect(rows[0]!.get('.attendance__static').text()).toContain('Опоздал')
+    expect(rows[1]!.get('.attendance__static').text()).toContain('Не отмечен')
+  })
+
+  it('other states keep the buttons and the save button (early, manager after +24 h)', () => {
+    vi.setSystemTime(at(-2))
+    const early = mountMarks()
+    expect(early.findAll('.attendance__btn').length).toBeGreaterThan(0)
+    expect(save(early)).toBeDefined()
+    vi.setSystemTime(at(30))
+    const manager = mountMarks({ manager: true })
+    expect(manager.find('.attendance__static').exists()).toBe(false)
+    expect(save(manager)).toBeDefined()
+  })
+
+  it('after a stale-roster 422 offers «Обновить состав»: asks the parent to reload, clears the error', async () => {
+    const w = mountMarks()
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    failure = { code: 'booking.event_not_bookable', bookingId: 2 }
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Обновите состав')
+    await textBtn(w, 'Обновить состав').trigger('click')
+    expect(w.emitted('refresh')).toHaveLength(1)
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('does not offer the refresh for errors a reload cannot fix', async () => {
+    const w = mountMarks()
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    failure = { code: 'booking.attendance_window_closed' }
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(w.findAll('button').some((b) => b.text().includes('Обновить состав'))).toBe(false)
+  })
+
+  it('sticky save panel reaches the dock: the backing runs down to the floating tab bar', () => {
+    const src = readFileSync(join(__dirname, 'AttendanceMarks.vue'), 'utf8')
+    const block = /\.attendance__save \{([^}]*)\}/.exec(src)![1]!
+    // низ панели = верх дока: высота дока + его отступ 14px + safe-area, без зазора 28px
+    expect(block).toMatch(
+      /bottom:\s*calc\(var\(--player-dock-height, 58px\) \+ 14px \+ var\(--vt-safe-bottom/,
+    )
+    expect(block).not.toMatch(/\+ 28px/)
+    expect(block).toMatch(/border-top:/)
+    expect(block).toMatch(/background:\s*var\(--vt-paper\)/)
   })
 })
