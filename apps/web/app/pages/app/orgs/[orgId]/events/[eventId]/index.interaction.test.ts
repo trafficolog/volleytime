@@ -5,6 +5,7 @@ import { computed, defineComponent, h, onBeforeUnmount, reactive, ref, Suspense,
 
 import DesktopManage from './index.vue'
 
+import AttendanceMarks from '~/components/AttendanceMarks.vue'
 import EventPricingPanel from '~/components/EventPricingPanel.vue'
 import SeatsMini from '~/components/vt/SeatsMini.vue'
 import StateChip from '~/components/vt/StateChip.vue'
@@ -71,7 +72,12 @@ async function render() {
     defineComponent({ render: () => h(Suspense, null, { default: () => h(DesktopManage) }) }),
     {
       global: {
-        components: { EventPricingPanel, VtSeatsMini: SeatsMini, VtStateChip: StateChip },
+        components: {
+          AttendanceMarks,
+          EventPricingPanel,
+          VtSeatsMini: SeatsMini,
+          VtStateChip: StateChip,
+        },
         stubs: {
           NuxtLink: { template: '<a><slot /></a>' },
           VtAvatar: true,

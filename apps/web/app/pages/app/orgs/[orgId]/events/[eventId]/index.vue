@@ -319,25 +319,6 @@ async function cancelEvent() {
   }
 }
 
-async function mark(booking: EventBookingRow, attended: boolean) {
-  const target = event.value
-  if (!target || !canAct(target.organizationId, target.id)) return
-  busy.value = true
-  actionError.value = ''
-  try {
-    await $fetch(`/api/organizations/${target.organizationId}/events/${target.id}/attendance`, {
-      method: 'POST',
-      body: { marks: [{ bookingId: booking.id, attended }] },
-    })
-    await afterAction(target.organizationId, target.id)
-  } catch (cause) {
-    if (alive && route.path === livePath(target.organizationId, target.id))
-      actionError.value = apiErrorMessage(cause, 'Не удалось сохранить посещаемость')
-  } finally {
-    busy.value = false
-  }
-}
-
 async function removeBooking(booking: EventBookingRow) {
   const target = event.value
   if (!target || !canAct(target.organizationId, target.id)) return
@@ -459,7 +440,7 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
             aria-labelledby="desktop-roster-title"
           >
             <div class="vt-desktop-event-detail__roster-head">
-              <h2 id="desktop-roster-title">Состав{{ started ? ' · посещаемость' : '' }}</h2>
+              <h2 id="desktop-roster-title">Состав</h2>
               <div class="vt-desktop-event-detail__seats">
                 <VtSeatsMini
                   :taken="event.taken"
@@ -518,32 +499,8 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                           <VtIcon name="close" :size="14" />
                         </button>
                       </template>
-                      <template
-                        v-if="started && !cancelled && booking.status !== 'pending_payment'"
-                      >
-                        <button
-                          type="button"
-                          class="vt-btn vt-btn--ghost vt-btn--sm"
-                          :disabled="busy"
-                          :aria-label="`Был: ${displayName(booking.user)}`"
-                          title="Был"
-                          @click="mark(booking, true)"
-                        >
-                          <VtIcon name="check" :size="14" />
-                        </button>
-                        <button
-                          type="button"
-                          class="vt-btn vt-btn--ghost vt-btn--sm"
-                          :disabled="busy"
-                          :aria-label="`Не пришёл: ${displayName(booking.user)}`"
-                          title="Не пришёл"
-                          @click="mark(booking, false)"
-                        >
-                          <VtIcon name="close" :size="14" />
-                        </button>
-                      </template>
                       <button
-                        v-else-if="!started && !cancelled"
+                        v-if="!started && !cancelled"
                         type="button"
                         class="vt-btn vt-btn--ghost vt-btn--sm"
                         :disabled="busy"
@@ -558,6 +515,19 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                 </OrganizerRosterRow>
               </li>
             </ol>
+
+            <AttendanceMarks
+              v-if="started && !cancelled && event.status !== 'draft'"
+              class="vt-desktop-event-detail__attendance"
+              :org-id="orgId"
+              :event-id="eventId"
+              :starts-at="event.startsAt"
+              :event-status="event.status"
+              :rows="inRoster"
+              :manager="true"
+              :tz="tz"
+              @saved="loadRoster"
+            />
 
             <div
               v-if="!cancelled && (waitlist.length || event.waitlist > 0)"
