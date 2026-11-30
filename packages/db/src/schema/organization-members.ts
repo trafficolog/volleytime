@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import {
   boolean,
+  check,
   index,
   integer,
   pgTable,
@@ -8,6 +9,7 @@ import {
   timestamp,
   unique,
   uniqueIndex,
+  varchar,
 } from 'drizzle-orm/pg-core'
 
 import { inviteLinks } from './invite-links'
@@ -42,6 +44,9 @@ export const organizationMembers = pgTable(
     position: playerPositionEnum('position'),
     // тренер принимает оплату (30.1.1, P-18): выдаёт владелец или организатор; действует только у роли coach
     canAcceptPayment: boolean('can_accept_payment').notNull().default(false),
+    // последний режим Mini App в этой группе (30.1.3, M-25): play | manage | coach; NULL — первый вход,
+    // открывается рабочий режим роли. Пишет только сам участник (PATCH /me/memberships/{groupId})
+    lastMode: varchar('last_mode', { length: 16 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -54,6 +59,10 @@ export const organizationMembers = pgTable(
     uniqueIndex('org_members_one_owner_uniq')
       .on(t.organizationId)
       .where(sql`${t.role} = 'owner'`),
+    check(
+      'organization_members_last_mode_chk',
+      sql`${t.lastMode} IS NULL OR ${t.lastMode} IN ('play', 'manage', 'coach')`,
+    ),
   ],
 )
 

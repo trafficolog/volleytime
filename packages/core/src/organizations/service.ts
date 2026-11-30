@@ -7,16 +7,18 @@ import {
   organizationMembers,
   organizations,
   type Organization,
+  type OrganizationMember,
 } from '@volley-time/db'
 import { slugify, uniqueSlug } from '@volley-time/shared'
 
 import { AUDIT_ACTIONS } from '../audit/actions'
 import { auditService } from '../audit/service'
 import { eventBalanceService } from '../event-balance/service'
-import { normalizeRole, type Role } from '../permissions/policies'
+import { memberModes, normalizeRole, type MemberMode, type Role } from '../permissions/policies'
 import { getDb, inTransaction, type ServiceContext } from '../shared/context'
 
 import {
+  MemberModeUnavailableError,
   OrganizationArchivedError,
   OrganizationNotFoundError,
   OrganizationSubscriptionsDisabledError,
@@ -24,6 +26,7 @@ import {
 } from './errors'
 import {
   CreateOrganizationInput,
+  SetLastModeInput,
   UpdateOrganizationInput,
   type CreateOrganizationInput as CreateInput,
   type UpdateOrganizationInput as UpdateInput,
@@ -34,6 +37,14 @@ export type OrganizationWithMembership = Organization & {
   membershipRole: Role
   /** Тренер принимает оплату (30.1.1). */
   membershipCanAcceptPayment: boolean
+  /** Последний режим Mini App в группе (30.1.3); null — первый вход. */
+  membershipLastMode: MemberMode | null
+}
+
+/** Сохранённый режим, если роль его ещё даёт (роль могли сменить после выбора режима). */
+function lastModeOf(m: Pick<OrganizationMember, 'role' | 'lastMode'>): MemberMode | null {
+  const mode = m.lastMode as MemberMode | null
+  return mode && memberModes(m).includes(mode) ? mode : null
 }
 
 export const organizationService = {
@@ -137,7 +148,13 @@ export const organizationService = {
         eq(organizationMembers.userId, ctx.userId),
         inArray(organizationMembers.status, ['active', 'pending']),
       ),
-      columns: { organizationId: true, status: true, role: true, canAcceptPayment: true },
+      columns: {
+        organizationId: true,
+        status: true,
+        role: true,
+        canAcceptPayment: true,
+        lastMode: true,
+      },
     })
     if (memberships.length === 0) return []
     const byOrg = new Map(memberships.map((m) => [m.organizationId, m]))
@@ -156,7 +173,39 @@ export const organizationService = {
       membershipStatus: byOrg.get(o.id)!.status as 'active' | 'pending',
       membershipRole: normalizeRole(byOrg.get(o.id)!.role),
       membershipCanAcceptPayment: byOrg.get(o.id)!.canAcceptPayment,
+      membershipLastMode: lastModeOf(byOrg.get(o.id)!),
     }))
+  },
+
+  /**
+   * Запомнить последний режим Mini App в группе (30.1.3, M-25). Меняется только своё действующее
+   * членство в неудалённой группе (иначе 404 без раскрытия группы) и только на режим своей роли.
+   */
+  async setLastMode(
+    ctx: ServiceContext,
+    orgId: number,
+    input: unknown,
+  ): Promise<{ organizationId: number; lastMode: MemberMode }> {
+    const { lastMode } = SetLastModeInput.parse(input)
+    const db = getDb(ctx)
+    const [row] = await db
+      .select({ id: organizationMembers.id, role: organizationMembers.role })
+      .from(organizationMembers)
+      .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
+      .where(
+        and(
+          eq(organizationMembers.organizationId, orgId),
+          eq(organizationMembers.userId, ctx.userId),
+          eq(organizationMembers.status, 'active'),
+          ne(organizations.status, 'archived'),
+          isNull(organizations.deletedAt),
+        ),
+      )
+      .limit(1)
+    if (!row) throw new OrganizationNotFoundError(orgId)
+    if (!memberModes(row).includes(lastMode)) throw new MemberModeUnavailableError(lastMode)
+    await db.update(organizationMembers).set({ lastMode }).where(eq(organizationMembers.id, row.id))
+    return { organizationId: orgId, lastMode }
   },
 
   async getById(ctx: ServiceContext, orgId: number): Promise<Organization> {

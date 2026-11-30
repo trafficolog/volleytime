@@ -43,6 +43,8 @@ const CODE_STATUS: Record<string, number> = {
   'organization.slug_taken': 409,
   'organization.subscriptions_disabled': 409,
   'organization.invalid_settings': 422,
+  // режим Mini App не своей роли (30.1.3)
+  'membership.mode_unavailable': 422,
   'payment_method.invalid': 422,
   // владелец вручную создаваемой группы (22.1.3)
   'platform.owner_not_found': 404,

@@ -145,7 +145,7 @@ describe('member mode and coach events API (HTTP integration, 30.1.3)', () => {
       expect((await setMode(organizerId, otherOrgId, { lastMode: 'play' })).status).toBe(404)
       expect((await setMode(applicantId, orgId, { lastMode: 'play' })).status).toBe(404)
       expect((await setMode(organizerId, 999_999_999, { lastMode: 'play' })).status).toBe(404)
-      expect((await setMode(organizerId, 0, { lastMode: 'play' })).status).toBe(400)
+      expect((await setMode(organizerId, 0, { lastMode: 'play' })).status).toBe(404)
       expect((await setMode(undefined, orgId, { lastMode: 'play' })).status).toBe(401)
       await setMode(organizerId, orgId, { lastMode: 'play' })
       const rows = await db
