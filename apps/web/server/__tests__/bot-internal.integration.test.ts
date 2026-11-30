@@ -1,5 +1,11 @@
-import { bookingService, eventService, organizationService, memberService } from '@volley-time/core'
-import { closeDb, db, eq, organizations, users } from '@volley-time/db'
+import {
+  bookingService,
+  eventService,
+  organizationService,
+  memberService,
+  supportService,
+} from '@volley-time/core'
+import { closeDb, db, eq, organizations, supportTickets, users } from '@volley-time/db'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { createTestApi } from './harness'
@@ -50,6 +56,7 @@ describe('internal bot API (integration)', () => {
       ['GET', `subscriptions?telegramId=${playerTg}`, undefined],
       ['GET', 'settings', undefined], // 22.3.1
       ['POST', 'event-roster', { telegramId: playerTg, eventId: 1 }],
+      ['POST', 'support-solve', { telegramId: playerTg, ticketId: 1 }], // 29.1.2
     ] as const) {
       expect((await request(m, `/api/internal/bot/${p}`, { body })).status, p).toBe(401)
       expect(
@@ -161,5 +168,21 @@ describe('internal bot API (integration)', () => {
     let last = 0
     for (let i = 0; i < 40; i++) last = (await post('reachable', { telegramId: '7000009' })).status
     expect(last).toBe(429)
+  })
+
+  it('support-solve: only the author by telegram id; malformed body is 422 (29.1.2)', async () => {
+    const t = await supportService.create(
+      { userId: playerId },
+      { topic: 'Вопрос', body: 'Текст', channel: 'bot' },
+    )
+    expect((await post('support-solve', { telegramId: otherTg, ticketId: t.id })).body).toEqual({
+      result: 'not_found',
+    })
+    expect((await post('support-solve', { telegramId: playerTg, ticketId: 'x' })).status).toBe(422)
+    const res = await post('support-solve', { telegramId: playerTg, ticketId: t.id })
+    expect(res.status, res.text).toBe(200)
+    expect(res.body).toEqual({ result: 'solved' })
+    const [row] = await db.select().from(supportTickets).where(eq(supportTickets.id, t.id))
+    expect(row!.status).toBe('solved')
   })
 })
