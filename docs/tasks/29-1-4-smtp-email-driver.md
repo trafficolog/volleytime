@@ -2,11 +2,11 @@
 id: '29.1.4'
 phase: '29'
 epic: '29.1'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
 last_reviewed: 2026-11-30
-status_note: 'Добавлена по решению владельца 2026-11-30 (D-35): почта через SMTP своего домена вместо Unisender. Реализация в PR.'
+status_note: 'Сделано в #372 (51e943c2), CI зелёный на 82849b3a (вкл. CodeQL), ревью Opus с тестами: merge после 2 раундов. Для отправки в проде задать SMTP_* в секретах деплоя и DNS (SPF, DKIM, DMARC) по runbook.'
 ref_id: ''
 complexity: M
 impl_model: claude-sonnet-5-5
