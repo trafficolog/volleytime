@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   bookings,
   db as defaultDb,
   eq,
@@ -39,13 +40,12 @@ import {
   MultiSeatDisabledError,
   WalkInNotMemberError,
 } from './errors'
+import { isAttendanceMarkable } from './markable'
 import { isMultiSeatEnabled } from './multi-seat-capability'
 import { SaveAttendanceInput, type AttendanceMark } from './schemas'
 
 /** Отметка открыта всем, кто вправе, с начала события до +24 ч; потом — только управляющим. */
 export const ATTENDANCE_WINDOW_MS = 24 * 3600_000
-/** Записи, которые отмечаются в `marks` (как в 5.13.4). */
-const MARKABLE_STATUSES = ['confirmed', 'attended', 'no_show'] as const
 type AttendanceSource = NonNullable<Booking['attendanceSource']>
 type DbOrTx = ReturnType<typeof getDb>
 
@@ -94,6 +94,8 @@ async function recordSaved(
 
 function assertMarkableEvent(event: Event) {
   if (event.status === 'cancelled') throw new EventNotBookableError('cancelled')
+  // черновик игроки не видят: отмечать на нём некого
+  if (event.status === 'draft') throw new EventNotBookableError('draft')
   if (event.priceMode === 'split' && !event.pricingSettledAt)
     throw new EventNotBookableError('pricing not settled')
 }
@@ -192,14 +194,15 @@ export const attendanceService = {
         const byId = new Map(rows.map((r) => [r.id, r]))
         for (const m of data.marks) {
           const r = byId.get(m.bookingId)!
-          if (
-            !(MARKABLE_STATUSES as readonly string[]).includes(r.status) ||
-            (event.priceMode === 'split' && r.paymentStatus !== 'succeeded')
-          )
-            throw new EventNotBookableError('cannot mark attendance for this booking')
+          if (!isAttendanceMarkable(r, event.priceMode))
+            throw new EventNotBookableError('cannot mark attendance for this booking', {
+              bookingId: r.id,
+            })
           const seats = 'seats' in m ? m.seats : Array<AttendanceMark>(r.seats).fill(m.status)
           if (seats.length !== r.seats)
-            throw new EventNotBookableError('seat marks must match booking seats')
+            throw new EventNotBookableError('seat marks must match booking seats', {
+              bookingId: r.id,
+            })
           await write(r, seats, r.source === 'walk_in' ? 'walk_in' : 'manual')
         }
       }
@@ -294,11 +297,12 @@ export const attendanceService = {
    */
   async autoMarkNoShows(now: Date, limit = 100): Promise<number> {
     const cutoff = new Date(now.getTime() - ATTENDANCE_WINDOW_MS)
+    // в выборке только события, где есть что отмечать: в split нужна оплаченная доля. Иначе
+    // «застрявшие» события (подтверждённые записи без оплаченной доли) занимали бы весь лимит
     const due = await defaultDb
-      .selectDistinct({ id: events.id, organizationId: events.organizationId })
+      .select({ id: events.id, organizationId: events.organizationId })
       .from(events)
       .innerJoin(organizations, eq(organizations.id, events.organizationId))
-      .innerJoin(bookings, and(eq(bookings.eventId, events.id), eq(bookings.status, 'confirmed')))
       .where(
         and(
           notInArray(events.status, ['draft', 'cancelled']),
@@ -308,8 +312,18 @@ export const attendanceService = {
           ne(organizations.status, 'archived'),
           orgNotDeletedSql(events.organizationId),
           or(eq(events.priceMode, 'fixed'), isNotNull(events.pricingSettledAt)),
+          sql`EXISTS (
+            SELECT 1 FROM ${bookings}
+            LEFT JOIN ${payments}
+              ON ${payments.id} = ${bookings.paymentId} AND ${payments.bookingId} = ${bookings.id}
+            WHERE ${bookings.eventId} = ${events.id}
+              AND ${bookings.status} = 'confirmed'
+              AND (${events.priceMode} <> 'split' OR ${payments.status} = 'succeeded')
+          )`,
         ),
       )
+      // самые старые — первыми: ничто не вытесняет остальные из-за лимита
+      .orderBy(asc(events.startsAt), asc(events.id))
       .limit(limit)
     let total = 0
     for (const row of due) {

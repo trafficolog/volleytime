@@ -12,8 +12,11 @@ export class AlreadyBookedError extends BookingError {
   }
 }
 export class EventNotBookableError extends BookingError {
-  constructor(reason: string) {
+  /** Безопасные детали ответа: запись пакета, из-за которой отказ (30.2.1). */
+  details?: { bookingId: number }
+  constructor(reason: string, details?: { bookingId: number }) {
     super('booking.event_not_bookable', `Event is not bookable: ${reason}`)
+    if (details) this.details = details
   }
 }
 export class BookingNotFoundError extends BookingError {

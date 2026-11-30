@@ -14,12 +14,13 @@ type Request = <T>(
   url: string,
   init: { method: 'PATCH'; body: Record<string, unknown> },
 ) => Promise<T>
-type ToggleKey = 'subscriptionsEnabled' | 'cancellationAllowed' | 'seoIndex'
+type ToggleKey = 'subscriptionsEnabled' | 'cancellationAllowed' | 'seoIndex' | 'autoNoShow'
 
 const TOGGLE_TOAST: Record<ToggleKey, [on: string, off: string]> = {
   subscriptionsEnabled: ['Абонементы включены', 'Абонементы выключены'],
   cancellationAllowed: ['Отмена записи включена', 'Отмена записи выключена'],
   seoIndex: ['Страница группы доступна поиску', 'Страница группы скрыта от поиска'],
+  autoNoShow: ['Автоматический «не пришёл» включён', 'Автоматический «не пришёл» выключен'],
 }
 
 interface Options {

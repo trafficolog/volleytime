@@ -81,7 +81,7 @@ defineRouteMeta({
       422: {
         description:
           'До начала события (booking.attendance_too_early); событие отменено или запись не ' +
-          'отмечается (booking.event_not_bookable); не участник группы (booking.walk_in_not_member); ' +
+          'отмечается (booking.event_not_bookable, в деталях bookingId записи); не участник группы (booking.walk_in_not_member); ' +
           'тело не по схеме (validation_failed)',
       },
     },

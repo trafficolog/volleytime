@@ -22,13 +22,20 @@ const props = defineProps<{
   currency: string
   /** Подпись уровня игрока (В1–В4+): только из маршрута для участников группы. */
   levelLabel?: string | null
+  /** Статусы посещения («был / не пришёл») не показываем: отметка живёт в отдельной секции. */
+  hideAttendance?: boolean
   /** Порядковый номер в составе (кабинет). */
   index?: number
   /** Часовой пояс группы: нужен для «предложено до HH:MM». */
   tz?: string
 }>()
 
-const view = computed<RosterRowView>(() => rosterRowOf(props.booking, props.pricing))
+const view = computed<RosterRowView>(() => {
+  const v = rosterRowOf(props.booking, props.pricing)
+  return props.hideAttendance && (v.kind === 'attended' || v.kind === 'no_show')
+    ? { ...v, chip: null }
+    : v
+})
 const name = computed(() => displayName(props.booking.user))
 const method = computed(() => BOOKING_METHOD_LABELS[props.booking.method] ?? props.booking.method)
 const sub = computed(() =>

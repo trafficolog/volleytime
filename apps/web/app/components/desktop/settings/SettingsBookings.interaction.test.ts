@@ -101,6 +101,23 @@ describe('SettingsBookings', () => {
     expect(toast).toHaveBeenCalledWith('Отмена записи выключена', 'ok')
   })
 
+  it('auto no-show switch: explains the effect and saves immediately with the server answer', async () => {
+    const request = vi.fn().mockResolvedValue({ settings: { ...baseSettings, autoNoShow: false } })
+    const { wrapper, settings, toast } = mountBookings(true, request)
+    expect(wrapper.text()).toContain('Автоматически отмечать «не пришёл»')
+    expect(wrapper.text()).toContain('через 24 часа после начала')
+    const toggle = wrapper.findAll('[role="switch"]')[2]!
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('/api/organizations/7/settings', {
+      method: 'PATCH',
+      body: { autoNoShow: false },
+    })
+    expect(settings.value.autoNoShow).toBe(false)
+    expect(toast).toHaveBeenCalledWith('Автоматический «не пришёл» выключен', 'ok')
+  })
+
   it('changes seats with the stepper and saves only the changed field', async () => {
     const request = vi
       .fn()

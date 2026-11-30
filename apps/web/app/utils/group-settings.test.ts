@@ -28,6 +28,7 @@ const base: GroupSettings = {
   cancellationAllowed: true,
   cancellationDeadlineHours: 6,
   seoIndex: false,
+  autoNoShow: true,
   city: 'Минск',
   district: null,
   levels: ['v2'],

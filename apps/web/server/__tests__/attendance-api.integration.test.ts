@@ -136,6 +136,21 @@ describe('attendance API (HTTP integration, 30.2.1)', () => {
     expect(await status(bookingId)).toBe('attended')
   })
 
+  it('GET roster carries attendance for owner and coach; coach still gets no money fields', async () => {
+    await patch(ownerId, coachedEventId, { marks: [{ bookingId, status: 'late' }] })
+    const rosterPath = `/api/organizations/${orgId}/events/${coachedEventId}/bookings`
+    const asOwner = await request('GET', rosterPath, { user: ownerId })
+    expect(asOwner.status).toBe(200)
+    const ownerRow = (asOwner.body as { bookings: Record<string, unknown>[] }).bookings[0]!
+    expect(ownerRow.attendance).toMatchObject({ seats: ['late'], source: 'manual' })
+    expect(typeof (ownerRow.attendance as { markedAt: string }).markedAt).toBe('string')
+    const asCoach = await request('GET', rosterPath, { user: coachId })
+    expect(asCoach.status).toBe(200)
+    const coachRow = (asCoach.body as { bookings: Record<string, unknown>[] }).bookings[0]!
+    expect(coachRow.attendance).toMatchObject({ seats: ['late'], source: 'manual' })
+    expect(asCoach.text).not.toMatch(/amount|price|payment|method|allocated|subscription/i)
+  })
+
   it('player, a coach of another event, play mode and an outsider get 403', async () => {
     const body = { marks: [{ bookingId, status: 'no_show' }] }
     for (const user of [playerId, coach2Id, otherOwnerId]) {

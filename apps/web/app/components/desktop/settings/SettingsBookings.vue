@@ -322,5 +322,24 @@ async function submit() {
         </button>
       </div>
     </form>
+
+    <section class="vt-card vt-settings-card">
+      <div class="vt-settings-card__head">
+        <h2 class="vt-settings-card__title">Посещаемость</h2>
+        <span class="vt-chip">для всей группы</span>
+      </div>
+      <SettingsRow
+        label="Автоматически отмечать «не пришёл»"
+        :hint="SETTING_IMPACT.autoNoShow"
+        :model-value="settings.autoNoShow"
+        :disabled="controller.isPending('autoNoShow')"
+        :readonly="!canEdit"
+        @update:model-value="controller.toggle('autoNoShow', $event)"
+      />
+      <p class="vt-settings-hint">
+        Срок — через 24 часа после начала события. Тренер отмечает посещаемость в эти 24 часа,
+        дальше — владелец и организатор.
+      </p>
+    </section>
   </div>
 </template>

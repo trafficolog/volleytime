@@ -387,21 +387,23 @@ describe('event management interactions', () => {
     ).toHaveLength(1)
     wrapper.unmount()
   })
-  it('offers attendance marking after the event starts and hides future-only controls', async () => {
+  it('after the event starts, sends attendance to the roster screen instead of inline buttons', async () => {
     vi.setSystemTime(new Date('2027-09-27T20:00:00.000Z'))
     const wrapper = await renderManage()
-    expect(wrapper.find('button[aria-label="Был"]').exists()).toBe(true)
-    expect(wrapper.find('button[aria-label="Не пришёл"]').exists()).toBe(true)
+    // отметка — на экране «Состав» (30.2.1): три статуса, места, «пришёл без записи», пакетом
+    expect(wrapper.find('button[aria-label="Был"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Не пришёл"]').exists()).toBe(false)
+    const link = wrapper.findAll('a').find((a) => a.text().includes('Отметить пришедших'))
+    expect(link?.attributes('href')).toBe('/m/orgs/30/events/71/roster')
     expect(wrapper.findAll('button').some((button) => button.text() === 'Отменить событие')).toBe(
       false,
     )
-    await wrapper.get('button[aria-label="Был"]').trigger('click')
-    await flushPromises()
-    expect(
-      apiFetch.mock.calls.some(
-        ([url, options]) => url.endsWith('/attendance') && options?.method === 'POST',
-      ),
-    ).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('does not offer attendance marking before the event starts', async () => {
+    const wrapper = await renderManage()
+    expect(wrapper.findAll('a').some((a) => a.text().includes('Отметить пришедших'))).toBe(false)
     wrapper.unmount()
   })
 
