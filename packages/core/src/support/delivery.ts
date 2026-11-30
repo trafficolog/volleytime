@@ -67,8 +67,7 @@ export interface SupportEmail {
 type EmailSender = (message: SupportEmail) => Promise<void>
 
 /**
- * Отправка письма: web подключает драйвер `EMAIL_DRIVER` (console/memory; реальная отправка —
- * Unisender, LEG-29, отдельная задача). Не настроено — email-канала нет.
+ * Отправка письма: web подключает драйвер `EMAIL_DRIVER` (console/memory/smtp, 29.1.4). Не настроено — email-канала нет.
  */
 let emailSender: EmailSender | null = null
 export function setSupportEmailSender(sender: EmailSender | null): void {
@@ -77,7 +76,7 @@ export function setSupportEmailSender(sender: EmailSender | null): void {
 
 /**
  * Письмо с живым одноразовым токеном нельзя отдавать драйверу `console` в production: оно попало бы
- * в журнал процесса (29.1.2, решение владельца 2026-11-30). Реальный SMTP — отдельная задача.
+ * в журнал процесса (29.1.2, решение владельца 2026-11-30); реальная отправка — драйвер smtp (29.1.4).
  */
 const emailUnsafeInProduction = (): boolean =>
   process.env.NODE_ENV === 'production' && (process.env.EMAIL_DRIVER ?? 'console') === 'console'
