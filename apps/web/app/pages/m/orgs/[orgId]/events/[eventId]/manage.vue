@@ -242,24 +242,6 @@ async function settlePricing() {
   }
 }
 
-async function mark(b: EventBookingRow, attended: boolean) {
-  if (!isManager.value || !ev.value || rosterError.value || mutationBusy.value) return
-  busy.value = true
-  actionError.value = ''
-  try {
-    await $fetch(`/api/organizations/${orgId.value}/events/${eventId.value}/attendance`, {
-      method: 'POST',
-      body: { marks: [{ bookingId: b.id, attended }] },
-    })
-    haptic('light')
-    await loadRoster()
-  } catch (e) {
-    actionError.value = apiErrorMessage(e, 'Не удалось отметить')
-  } finally {
-    busy.value = false
-  }
-}
-
 async function removeBooking(b: EventBookingRow) {
   if (!isManager.value || !ev.value || rosterError.value || mutationBusy.value) return
   const key = routeKey.value
@@ -489,7 +471,14 @@ async function actPayment(payment: PendingPayment, action: 'confirm' | 'reject')
         <SkeletonList v-else-if="rosterLoading" :count="3" />
         <template v-else>
           <section>
-            <h2 class="vt-cap mb-2">Состав{{ started ? ' · отметьте посещаемость' : '' }}</h2>
+            <h2 class="vt-cap mb-2">Состав</h2>
+            <NuxtLink
+              v-if="started && ev.status !== 'cancelled' && ev.status !== 'draft'"
+              :to="`/m/orgs/${orgId}/events/${eventId}/roster`"
+              class="vt-btn vt-btn--primary vt-btn--full mb-3"
+            >
+              <VtIcon name="check" :size="16" /> Отметить пришедших
+            </NuxtLink>
             <EmptyState v-if="inRoster.length === 0" icon="users" title="Никто не записан" />
             <ul v-else class="vt-card divide-y divide-[var(--vt-stroke)] overflow-hidden">
               <li v-for="b in inRoster" :key="b.id" class="roster-row px-3.5 py-2.5">
@@ -503,32 +492,8 @@ async function actPayment(payment: PendingPayment, action: 'confirm' | 'reject')
                   :currency="ev.currency"
                 >
                   <template #actions>
-                    <template
-                      v-if="started && ev.status !== 'cancelled' && b.status !== 'pending_payment'"
-                    >
-                      <button
-                        type="button"
-                        class="vt-btn vt-btn--sm"
-                        :class="b.status === 'attended' ? 'vt-btn--grass' : 'vt-btn--ghost'"
-                        :disabled="mutationBusy"
-                        aria-label="Был"
-                        @click="mark(b, true)"
-                      >
-                        <VtIcon name="check" :size="14" />
-                      </button>
-                      <button
-                        type="button"
-                        class="vt-btn vt-btn--sm"
-                        :class="b.status === 'no_show' ? 'vt-btn--danger' : 'vt-btn--ghost'"
-                        :disabled="mutationBusy"
-                        aria-label="Не пришёл"
-                        @click="mark(b, false)"
-                      >
-                        <VtIcon name="close" :size="14" />
-                      </button>
-                    </template>
                     <button
-                      v-else-if="!started && ev.status !== 'cancelled'"
+                      v-if="!started && ev.status !== 'cancelled'"
                       type="button"
                       class="vt-btn vt-btn--ghost vt-btn--sm !px-2"
                       :disabled="mutationBusy"
