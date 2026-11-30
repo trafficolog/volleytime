@@ -183,6 +183,10 @@ const inRoster = computed(() =>
 const waitlist = computed(() => rows.value.filter((booking) => booking.status === 'waitlisted'))
 const started = computed(() => !!event.value && new Date(event.value.startsAt) <= new Date())
 const cancelled = computed(() => event.value?.status === 'cancelled')
+// секция «Посещаемость» — единственное место отметки: в таблице состава её статусы не дублируем
+const attendanceShown = computed(
+  () => started.value && !cancelled.value && event.value?.status !== 'draft',
+)
 const rosterPricing = computed(() => ({
   priceMode: event.value?.priceMode === 'split' ? ('split' as const) : ('fixed' as const),
   perSeat: quote.value?.mode === 'fixed' ? quote.value.perSeat.max : null,
@@ -474,10 +478,12 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                   :level-label="levelOf(booking)"
                   :index="i + 1"
                   :tz="tz"
+                  :hide-attendance="attendanceShown"
                 >
                   <template #actions="{ view }">
                     <div class="vt-desktop-event-detail__actions">
                       <template v-if="view.canResolvePayment && !cancelled">
+                        <span class="vt-cap" aria-hidden="true">Оплата</span>
                         <button
                           type="button"
                           class="vt-btn vt-btn--ghost vt-btn--sm !px-2 text-vt-grass-ink"
@@ -517,7 +523,7 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
             </ol>
 
             <div
-              v-if="started && !cancelled && event.status !== 'draft'"
+              v-if="attendanceShown"
               class="vt-desktop-event-detail__attendance mt-5 border-t border-[var(--vt-stroke-2)] pt-4"
             >
               <h3 class="vt-cap mb-3">Посещаемость</h3>
@@ -530,6 +536,7 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                 :manager="true"
                 :tz="tz"
                 @saved="loadRoster"
+                @refresh="loadRoster"
               />
             </div>
 

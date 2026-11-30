@@ -129,7 +129,8 @@ describe('Mini App roster for attendance (M-26)', () => {
     })
     const w = await render()
     expect(w.text()).toContain('Окно отметки закрыто')
-    expect(w.get('button[aria-label="Пришёл: Артём"]').attributes('disabled')).toBeDefined()
+    expect(w.find('button[aria-label="Пришёл: Артём"]').exists()).toBe(false)
+    expect(w.find('.attendance__static').exists()).toBe(true)
     w.unmount()
   })
 

@@ -11,6 +11,7 @@ import {
   walkInCandidates,
   windowNote,
   type AttendanceRowLike,
+  staticMarkOf,
 } from './attendance'
 
 const START = new Date('2026-11-20T17:00:00.000Z')
@@ -175,5 +176,17 @@ describe('rejectedBookingId', () => {
     expect(rejectedBookingId({ data: { data: { code: 'x' } } })).toBeUndefined()
     expect(rejectedBookingId({ data: { data: { bookingId: 'a' } } })).toBeUndefined()
     expect(rejectedBookingId(null)).toBeUndefined()
+  })
+})
+
+describe('staticMarkOf', () => {
+  it('names one mark, lists mixed seats, says «Не отмечен» for nothing', () => {
+    expect(staticMarkOf(['late'])).toEqual({ mark: 'late', text: 'Опоздал' })
+    expect(staticMarkOf(['attended', 'attended'])).toEqual({ mark: 'attended', text: 'Пришёл' })
+    expect(staticMarkOf([null, null])).toEqual({ mark: null, text: 'Не отмечен' })
+    expect(staticMarkOf(['attended', 'no_show'])).toEqual({
+      mark: null,
+      text: '1: Пришёл · 2: Не пришёл',
+    })
   })
 })

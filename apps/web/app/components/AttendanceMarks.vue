@@ -13,6 +13,7 @@ import {
   rejectedBookingId,
   setAllSeats,
   setSeat,
+  staticMarkOf,
   walkInCandidates,
   windowNote,
   type AttendanceMark,
@@ -49,7 +50,7 @@ const props = defineProps<{
   /** Mini App: кнопка сохранения прилипает над таб-баром (как в референсе). */
   sticky?: boolean
 }>()
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: []; refresh: [] }>()
 
 const uid = useId()
 const now = ref(new Date())
@@ -63,6 +64,8 @@ const blockedByEvent = computed(
   () => props.eventStatus === 'cancelled' || props.eventStatus === 'draft',
 )
 const editable = computed(() => canMarkIn(window_.value) && !blockedByEvent.value)
+// окно закрыто для тренера: отметки только для просмотра, без кнопок и сохранения
+const readonlyView = computed(() => window_.value.state === 'closed')
 // отмечаемость решает сервер (`markable`): у тренера статус оплаты скрыт, по статусу не судим
 const markable = computed(() => props.rows.filter((r) => r.markable))
 const waiting = computed(() => props.rows.filter((r) => !r.markable))
@@ -170,6 +173,7 @@ function removeWalkIn(userId: number) {
 // Сохранение
 const saving = ref(false)
 const error = ref('')
+const staleRoster = ref(false)
 const savedNote = ref('')
 const ERRORS: Record<string, string> = {
   'booking.attendance_too_early': 'Отметка откроется с начала события',
@@ -181,11 +185,19 @@ const ERRORS: Record<string, string> = {
   'booking.walk_in_not_member': 'Без записи отмечаются только активные участники группы',
   'booking.not_found': 'Запись не найдена: обновите состав',
 }
+// состав на экране устарел: помогает перезагрузка списка
+const STALE_CODES = ['booking.event_not_bookable', 'booking.already_booked', 'booking.not_found']
+function refreshRoster() {
+  error.value = ''
+  staleRoster.value = false
+  emit('refresh')
+}
 async function save() {
   if (saving.value || !editable.value || !payload.value.ok || !dirty.value) return
   const body = payload.value.body
   saving.value = true
   error.value = ''
+  staleRoster.value = false
   savedNote.value = ''
   rejectedId.value = null
   try {
@@ -197,6 +209,7 @@ async function save() {
     emit('saved')
   } catch (e) {
     rejectedId.value = rejectedBookingId(e) ?? null
+    staleRoster.value = STALE_CODES.includes(apiErrorCode(e) ?? '')
     error.value =
       ERRORS[apiErrorCode(e) ?? ''] ?? apiErrorMessage(e, 'Не удалось сохранить отметки')
   } finally {
@@ -271,7 +284,24 @@ async function save() {
             </div>
             <div v-else-if="subline(r)" class="text-xs text-vt-mute-2">{{ subline(r) }}</div>
           </div>
-          <div class="flex gap-1" role="group" :aria-label="`Посещаемость: ${displayName(r.user)}`">
+          <div
+            v-if="readonlyView"
+            class="attendance__static flex min-h-[44px] items-center gap-1.5 text-xs font-medium"
+            :class="staticMarkOf(seatsOf(r)).mark ? `is-${staticMarkOf(seatsOf(r)).mark}` : ''"
+          >
+            <VtIcon
+              v-if="staticMarkOf(seatsOf(r)).mark"
+              :name="MARK_ICONS[staticMarkOf(seatsOf(r)).mark!]"
+              :size="14"
+            />
+            {{ staticMarkOf(seatsOf(r)).text }}
+          </div>
+          <div
+            v-else
+            class="flex gap-1"
+            role="group"
+            :aria-label="`Посещаемость: ${displayName(r.user)}`"
+          >
             <button
               v-for="m in MARKS"
               :key="m"
@@ -288,7 +318,7 @@ async function save() {
             </button>
           </div>
         </div>
-        <div v-if="r.seats > 1" class="mt-1.5 pl-[42px]">
+        <div v-if="r.seats > 1 && !readonlyView" class="mt-1.5 pl-[42px]">
           <button
             type="button"
             class="min-h-[44px] text-xs font-medium text-vt-mute-2 underline"
@@ -367,8 +397,9 @@ async function save() {
       </li>
     </ul>
 
-    <p v-if="waiting.length > 0" class="attendance__unmarkable text-xs text-vt-mute-2">
-      Пока нельзя отметить: {{ waiting.map((r) => displayName(r.user)).join(', ') }}
+    <p v-if="waiting.length > 0" class="attendance__unmarkable text-sm text-vt-mute-2">
+      Пока нельзя отметить: {{ waiting.map((r) => displayName(r.user)).join(', ') }} — запись ещё не
+      подтверждена
     </p>
 
     <div v-if="editable">
@@ -417,9 +448,19 @@ async function save() {
     </div>
 
     <p v-if="error" class="text-sm text-vt-rose-ink" role="alert">{{ error }}</p>
-    <p v-else-if="savedNote" class="text-sm text-vt-grass-ink" role="status">{{ savedNote }}</p>
+    <button
+      v-if="error && staleRoster"
+      type="button"
+      class="vt-btn vt-btn--ghost vt-btn--full"
+      @click="refreshRoster"
+    >
+      Обновить состав
+    </button>
+    <p v-if="!error && savedNote" class="text-sm text-vt-grass-ink" role="status">
+      {{ savedNote }}
+    </p>
 
-    <div :class="sticky ? 'attendance__save' : ''">
+    <div v-if="!readonlyView" :class="sticky ? 'attendance__save' : ''">
       <button
         type="button"
         class="vt-btn vt-btn--primary vt-btn--lg vt-btn--full !justify-between"
@@ -436,10 +477,25 @@ async function save() {
 <style scoped>
 .attendance__save {
   position: sticky;
-  bottom: calc(var(--player-dock-height, 58px) + 28px + var(--vt-safe-bottom, 0px));
+  /* низ панели = верх плавающего дока (его отступ снизу 14px + safe-area): подложка до дока */
+  bottom: calc(var(--player-dock-height, 58px) + 14px + var(--vt-safe-bottom, 0px));
+  z-index: 5;
+  margin-inline: -16px;
+  padding: 12px 16px 10px;
   background: var(--vt-paper);
-  padding-top: 12px;
-  padding-bottom: 4px;
+  border-top: 1px solid var(--vt-stroke);
+}
+.attendance__static {
+  color: var(--vt-mute-2);
+}
+.attendance__static.is-attended {
+  color: var(--vt-grass-ink);
+}
+.attendance__static.is-late {
+  color: var(--vt-amber-ink);
+}
+.attendance__static.is-no_show {
+  color: var(--vt-rose-ink);
 }
 .attendance__btn {
   display: inline-flex;

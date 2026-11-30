@@ -129,6 +129,7 @@ const back = computed(() =>
         :tz="tz"
         sticky
         @saved="loadRoster"
+        @refresh="loadRoster"
       />
     </main>
   </div>

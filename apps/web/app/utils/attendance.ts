@@ -84,6 +84,19 @@ export function initialSeats(row: Pick<AttendanceRowLike, 'seats' | 'status' | '
   return Array<AttendanceMark | null>(row.seats).fill(null)
 }
 
+/**
+ * Статичный вид отметки (окно закрыто для тренера): одна отметка на все места — её название и
+ * вид; места по-разному — перечисление; ничего не отмечено — «Не отмечен».
+ */
+export function staticMarkOf(draft: SeatDraft): { mark: AttendanceMark | null; text: string } {
+  if (draft.every((s) => s === null)) return { mark: null, text: 'Не отмечен' }
+  if (draft.every((s) => s === draft[0])) return { mark: draft[0]!, text: MARK_LABELS[draft[0]!] }
+  return {
+    mark: null,
+    text: draft.map((s, i) => `${i + 1}: ${s ? MARK_LABELS[s] : '—'}`).join(' · '),
+  }
+}
+
 /** Кнопка строки: все места разом; повторное нажатие снимает отметку. */
 export function setAllSeats(draft: SeatDraft, mark: AttendanceMark): SeatDraft {
   const same = draft.every((s) => s === mark)
