@@ -40,10 +40,41 @@ const cases: Record<string, Record<string, string | undefined>> = {
   badReplyTo: { ...complete, SMTP_REPLY_TO: 'nope' },
   goodReplyTo: { ...complete, SMTP_REPLY_TO: 'help@example.test' },
   paddedDriver: { ...complete, EMAIL_DRIVER: ' smtp ' },
+  crlfFrom: { ...complete, SMTP_FROM_ADDRESS: 'a@b.test\r\nBcc: x@y.test' },
+  nulFrom: { ...complete, SMTP_FROM_ADDRESS: 'a\0@b.test' },
+  noDotDomain: { ...complete, SMTP_FROM_ADDRESS: 'a@localhost' },
+  twoAt: { ...complete, SMTP_FROM_ADDRESS: 'a@b@c.test' },
+  leadingDotDomain: { ...complete, SMTP_FROM_ADDRESS: 'a@.test' },
+  trailingDotDomain: { ...complete, SMTP_FROM_ADDRESS: 'a@test.' },
+  minimalDomain: { ...complete, SMTP_FROM_ADDRESS: 'a@b.c' },
+  tooLong: { ...complete, SMTP_FROM_ADDRESS: `${'a'.repeat(250)}@b.test` },
+  redosFrom: { ...complete, SMTP_FROM_ADDRESS: '!@!.' + '!.'.repeat(50000) },
+  redosReplyTo: { ...complete, SMTP_REPLY_TO: '!@!.' + '!.'.repeat(50000) },
 }
 
 describe('platform settings smtp status matches the driver configuration check', () => {
   it.each(Object.entries(cases))('%s', (_name, env) => {
     expect(buildReadonlyStatus(env).integrations.smtp).toBe(isSmtpConfigured(env))
+  })
+})
+
+describe('address check is linear on adversarial input (ReDoS)', () => {
+  const hostile = '!@!.' + '!.'.repeat(50000)
+  const run = (env: Record<string, string | undefined>) => {
+    const started = performance.now()
+    const result = [isSmtpConfigured(env), buildReadonlyStatus(env).integrations.smtp]
+    return { result, ms: performance.now() - started }
+  }
+
+  it('rejects a hostile From address quickly in both implementations', () => {
+    const { result, ms } = run({ ...complete, SMTP_FROM_ADDRESS: hostile })
+    expect(result).toEqual([false, false])
+    expect(ms).toBeLessThan(100)
+  })
+
+  it('rejects a hostile Reply-To address quickly in both implementations', () => {
+    const { result, ms } = run({ ...complete, SMTP_REPLY_TO: hostile })
+    expect(result).toEqual([false, false])
+    expect(ms).toBeLessThan(100)
   })
 })
