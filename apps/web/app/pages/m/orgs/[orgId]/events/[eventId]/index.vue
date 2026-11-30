@@ -159,6 +159,16 @@ const isManager = computed(() => {
   const m = sourcesReady.value ? orgData.value?.myMember : null
   return !!m && m.status === 'active' && ['owner', 'organizer'].includes(m.role)
 })
+// тренер события (30.2.1, M-26): отмечает посещаемость на экране «Состав»
+const isEventCoach = computed(() => {
+  const m = sourcesReady.value ? orgData.value?.myMember : null
+  return (
+    !!m &&
+    m.status === 'active' &&
+    m.role === 'coach' &&
+    !!ev.value?.coachUserIds?.includes(m.userId)
+  )
+})
 const subscriptionsEnabled = computed(() => organization.value?.subscriptionsEnabled ?? null)
 
 const my = computed(() => ev.value?.myBooking ?? null)
@@ -1044,6 +1054,14 @@ async function reduceMySeats(kept: number) {
           class="vt-btn vt-btn--ghost vt-btn--sm"
         >
           <VtIcon name="settings" :size="14" /> Управление
+        </NuxtLink>
+      </template>
+      <template v-else-if="isEventCoach && ev" #right>
+        <NuxtLink
+          :to="`/m/orgs/${orgId}/events/${ev.id}/roster`"
+          class="vt-btn vt-btn--ghost vt-btn--sm"
+        >
+          <VtIcon name="users" :size="14" /> Состав и отметка
         </NuxtLink>
       </template>
     </VtMiniHeader>
