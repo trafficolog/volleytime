@@ -2,11 +2,11 @@
 id: '29.1.2'
 phase: '29'
 epic: '29.1'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
 last_reviewed: 2026-11-30
-status_note: 'Перепланирование 19.0.5 (референс 2026-11-24). Релиз v0.6.0 (D-34).'
+status_note: 'Сделано в #370 (23581f91), CI зелёный на 503a30e1, ревью Opus с тестами: merge после 1 раунда. Реальная отправка писем — после 29.1.4 (SMTP своего домена).'
 ref_id: 'P-23'
 complexity: M
 impl_model: claude-sonnet-5-5
