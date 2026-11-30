@@ -58,13 +58,14 @@ const CATEGORY_PREFIXES: Record<PlatformAuditCategory, string[]> = {
 
 /**
  * «Свои разделы» журнала по роли команды (29.3.1, R-15): Finance — баланс и тарифы, Moderator и
- * Support — пользователи и страницы групп (их разделы с записями журнала). Owner и Admin видят всё,
+ * Support — пользователи, страницы групп и обращения (их разделы с записями журнала). Owner и Admin видят всё,
  * Analyst журнала не видит (политика `audit`).
  */
 const ROLE_SCOPE: Partial<Record<PlatformRole, string[]>> = {
   finance: [...CATEGORY_PREFIXES.balance, ...CATEGORY_PREFIXES.plans],
   moderator: ['user.', 'group_page.'],
-  support: ['user.', 'group_page.'],
+  // 29.1.1: и обращения в поддержку
+  support: ['user.', 'group_page.', 'support_ticket.'],
 }
 
 const startsWith = (prefixes: string[]): SQL =>
