@@ -11,6 +11,7 @@ import {
   organizationMembers,
   organizations,
   payments,
+  sql,
   users,
 } from '@volley-time/db'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -419,5 +420,57 @@ describe('payment claim (integration, 30.2.2)', { timeout: 60_000 }, () => {
     await paymentService.confirm(as(ownerId), p!.id, { orgId })
     const [row] = await ledgerService.listHistory(as(ownerId), orgId)
     expect(row).toMatchObject({ source: 'at_venue', method: 'cash' })
+  })
+
+  it('claim method colours only the confirmation row: a refund keeps the payment method', async () => {
+    const b = await book(playerId, eventId, { method: 'cash' })
+    await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
+    await paymentClaimService.decide(as(organizerId), orgId, b.id, { decision: 'confirm' })
+    const [p] = await livePayments(b.id)
+    await paymentService.refund(as(ownerId), p!.id, 'Возврат')
+    const rows = await ledgerService.listHistory(as(ownerId), orgId)
+    const refund = rows.find((r) => r.category === 'refund')
+    const income = rows.find((r) => r.category === 'payment_income')
+    expect(income).toMatchObject({ source: 'confirmation', method: 'transfer' })
+    expect(refund).toMatchObject({ source: 'refund', method: 'cash' })
+  })
+
+  it('online payments are «система», not a player confirmation', async () => {
+    const b = await book(playerId)
+    const [p] = await livePayments(b.id)
+    await db.update(payments).set({ method: 'online' }).where(eq(payments.id, p!.id))
+    await paymentService.confirm(as(ownerId), p!.id, { orgId })
+    const [row] = await ledgerService.listHistory(as(ownerId), orgId)
+    expect(row).toMatchObject({ source: 'system', method: 'online' })
+  })
+
+  it('the right to confirm is rechecked under the event lock (flag revoked while waiting)', async () => {
+    const b = await book(playerId)
+    await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
+    // как в запросе API: участник прочитан до блокировки и устарел
+    const [stale] = await db
+      .select()
+      .from(organizationMembers)
+      .where(eq(organizationMembers.userId, coachId))
+    expect(stale!.canAcceptPayment).toBe(true)
+    let waiting!: Promise<unknown>
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${eventId})`)
+      waiting = paymentClaimService
+        .decide({ userId: coachId, member: stale }, orgId, b.id, { decision: 'confirm' })
+        .then(
+          () => 'confirmed',
+          (e: { code?: string }) => e.code,
+        )
+      await new Promise((r) => setTimeout(r, 400))
+      await tx
+        .update(organizationMembers)
+        .set({ canAcceptPayment: false })
+        .where(eq(organizationMembers.userId, coachId))
+    })
+    expect(await waiting).toBe('forbidden.accept_payment')
+    const [p] = await livePayments(b.id)
+    expect(p!.status).toBe('pending')
+    expect(await incomesOf([p!.id])).toHaveLength(0)
   })
 })
