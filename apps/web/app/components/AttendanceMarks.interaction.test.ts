@@ -1,0 +1,233 @@
+// @vitest-environment happy-dom
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import AttendanceMarks from './AttendanceMarks.vue'
+
+const START = '2026-11-20T17:00:00.000Z'
+const HOUR = 3600_000
+const at = (h: number) => new Date(new Date(START).getTime() + h * HOUR)
+
+const user = (id: number, name: string) => ({ id, name, telegramUsername: null, image: null })
+const row = (id: number, name: string, over: Record<string, unknown> = {}) => ({
+  id,
+  status: 'confirmed',
+  seats: 1,
+  attendance: { seats: null, source: null, markedAt: null },
+  user: user(id * 10, name),
+  ...over,
+})
+
+let failure: { code: string } | null = null
+const apiFetch = vi.fn(async (url: string, options?: { method?: string; body?: unknown }) => {
+  if (options?.method === 'PATCH') {
+    if (failure) throw Object.assign(new Error('boom'), { data: { data: { code: failure.code } } })
+    return { saved: 1, bookings: [] }
+  }
+  if (url.endsWith('/members'))
+    return {
+      members: [
+        { user: user(10, 'Артём') },
+        { user: user(20, 'Никита') },
+        { user: user(90, 'Лера') },
+        { user: user(91, 'Игорь') },
+      ],
+    }
+  throw new Error(`Unexpected ${url}`)
+})
+vi.stubGlobal('$fetch', apiFetch)
+vi.stubGlobal('apiErrorMessage', (_e: unknown, fallback: string) => fallback)
+vi.stubGlobal('apiErrorCode', (e: { data?: { data?: { code?: string } } }) => e?.data?.data?.code)
+
+function mountMarks(
+  over: Record<string, unknown> = {},
+  rows: ReturnType<typeof row>[] = [row(1, 'Артём'), row(2, 'Никита')],
+) {
+  return mount(AttendanceMarks, {
+    props: {
+      orgId: 7,
+      eventId: 71,
+      startsAt: START,
+      eventStatus: 'published',
+      rows,
+      manager: true,
+      tz: 'Europe/Minsk',
+      ...over,
+    },
+    global: {
+      stubs: {
+        VtIcon: { props: ['name'], template: '<i :data-icon="name" />' },
+        VtAvatar: { template: '<span />' },
+        VtChip: { template: '<span><slot /></span>' },
+      },
+    },
+    attachTo: document.body,
+  })
+}
+const btn = (w: ReturnType<typeof mountMarks>, label: string) =>
+  w.get(`button[aria-label="${label}"]`)
+const save = (w: ReturnType<typeof mountMarks>) =>
+  w.findAll('button').find((b) => b.text().startsWith('Сохранить'))!
+const patches = () => apiFetch.mock.calls.filter(([, o]) => o?.method === 'PATCH')
+const textBtn = (w: ReturnType<typeof mountMarks>, text: string) =>
+  w.findAll('button').find((b) => b.text().includes(text))!
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(at(1))
+  failure = null
+  apiFetch.mockClear()
+})
+afterEach(() => {
+  document.body.innerHTML = ''
+  vi.useRealTimers()
+})
+
+describe('AttendanceMarks', () => {
+  it('shows three buttons per booking and counters; marks save in one PATCH', async () => {
+    const w = mountMarks()
+    expect(w.text()).toContain('Отметка открыта до')
+    expect(w.findAll('.attendance__row')[0]!.findAll('button')).toHaveLength(3)
+    await btn(w, 'Опоздал: Артём').trigger('click')
+    await btn(w, 'Не пришёл: Никита').trigger('click')
+    expect(btn(w, 'Опоздал: Артём').attributes('aria-pressed')).toBe('true')
+    const counters = w.findAll('.attendance__counts .vt-mono').map((e) => e.text())
+    expect(counters).toEqual(['1', '1', '0'])
+    expect(save(w).text()).toContain('1 / 2')
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(patches()).toHaveLength(1)
+    expect(patches()[0]![0]).toBe('/api/organizations/7/events/71/attendance')
+    expect(patches()[0]![1]!.body).toEqual({
+      marks: [
+        { bookingId: 1, status: 'late' },
+        { bookingId: 2, status: 'no_show' },
+      ],
+    })
+    expect(w.text()).toContain('Посещаемость сохранена')
+    expect(w.emitted('saved')).toHaveLength(1)
+  })
+
+  it('restores saved marks, keeps re-marking possible and sends only the change', async () => {
+    const w = mountMarks({}, [
+      row(1, 'Артём', {
+        status: 'attended',
+        attendance: { seats: ['late'], source: 'manual', markedAt: START },
+      }),
+      row(2, 'Никита', {
+        status: 'no_show',
+        attendance: { seats: null, source: 'auto', markedAt: START },
+      }),
+    ])
+    expect(btn(w, 'Опоздал: Артём').attributes('aria-pressed')).toBe('true')
+    expect(btn(w, 'Не пришёл: Никита').attributes('aria-pressed')).toBe('true')
+    expect(w.text()).toContain('отмечено автоматически')
+    expect(save(w).attributes('disabled')).toBeDefined()
+    await btn(w, 'Пришёл: Никита').trigger('click')
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(patches()[0]![1]!.body).toEqual({ marks: [{ bookingId: 2, status: 'attended' }] })
+  })
+
+  it('pressing the lit button clears the mark', async () => {
+    const w = mountMarks()
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    expect(btn(w, 'Пришёл: Артём').attributes('aria-pressed')).toBe('false')
+    expect(save(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('is closed before the start: explains when it opens and blocks everything', () => {
+    vi.setSystemTime(at(-2))
+    const w = mountMarks()
+    expect(w.text()).toContain('Отметка откроется с начала события — в 20:00')
+    expect(btn(w, 'Пришёл: Артём').attributes('disabled')).toBeDefined()
+    expect(save(w).attributes('disabled')).toBeDefined()
+    expect(w.text()).not.toContain('Пришёл без записи')
+  })
+
+  it('after +24 h a coach is closed out, a manager can still mark', () => {
+    vi.setSystemTime(at(30))
+    const coach = mountMarks({ manager: false })
+    expect(coach.text()).toContain('Окно отметки закрыто')
+    expect(btn(coach, 'Пришёл: Артём').attributes('disabled')).toBeDefined()
+    const manager = mountMarks({ manager: true })
+    expect(manager.text()).toContain('только организатор')
+    expect(btn(manager, 'Пришёл: Артём').attributes('disabled')).toBeUndefined()
+  })
+
+  it.each(['cancelled', 'draft'])('does not mark a %s event', (eventStatus) => {
+    const w = mountMarks({ eventStatus })
+    expect(w.text()).toContain('посещаемость не отмечается')
+    expect(btn(w, 'Пришёл: Артём').attributes('disabled')).toBeDefined()
+  })
+
+  it('marks a multi-seat booking per seat and sends per-seat marks', async () => {
+    const w = mountMarks({}, [row(1, 'Маша', { seats: 2 })])
+    await textBtn(w, 'Отметить по местам').trigger('click')
+    await btn(w, 'Место 1, Пришёл: Маша').trigger('click')
+    await btn(w, 'Место 2, Не пришёл: Маша').trigger('click')
+    expect(w.text()).toContain('Места отмечены по-разному')
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(patches()[0]![1]!.body).toEqual({
+      marks: [{ bookingId: 1, seats: ['attended', 'no_show'] }],
+    })
+  })
+
+  it('refuses a partly marked booking: asks to mark every seat, sends nothing', async () => {
+    const w = mountMarks({}, [row(1, 'Маша', { seats: 2 })])
+    await textBtn(w, 'Отметить по местам').trigger('click')
+    await btn(w, 'Место 1, Пришёл: Маша').trigger('click')
+    expect(w.text()).toContain('Отметьте все места')
+    expect(save(w).attributes('disabled')).toBeDefined()
+    expect(patches()).toHaveLength(0)
+  })
+
+  it('adds a player without a booking from active members only and saves it as a walk-in', async () => {
+    const w = mountMarks()
+    await textBtn(w, 'Пришёл без записи').trigger('click')
+    await flushPromises()
+    const names = w.findAll('.attendance__walkin li').map((li) => li.text())
+    // записанные Артём и Никита в списке не предлагаются
+    expect(names).toEqual(['Лера', 'Игорь'])
+    await w.get('.attendance__walkin input').setValue('ле')
+    expect(w.findAll('.attendance__walkin li').map((li) => li.text())).toEqual(['Лера'])
+    await w.get('.attendance__walkin li button').trigger('click')
+    expect(w.text()).toContain('без записи · запись появится после сохранения')
+    await btn(w, 'Опоздал: Лера').trigger('click')
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(patches()[0]![1]!.body).toEqual({ walkIns: [{ userId: 90, status: 'late' }] })
+  })
+
+  it('walk-in can be removed before saving', async () => {
+    const w = mountMarks()
+    await textBtn(w, 'Пришёл без записи').trigger('click')
+    await flushPromises()
+    await w.get('.attendance__walkin li button').trigger('click')
+    await btn(w, 'Убрать: Лера').trigger('click')
+    expect(w.find('.attendance__row--walkin').exists()).toBe(false)
+    expect(save(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('maps server refusals to clear messages and keeps the draft', async () => {
+    const w = mountMarks()
+    await btn(w, 'Пришёл: Артём').trigger('click')
+    failure = { code: 'booking.attendance_window_closed' }
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('Окно отметки закрыто')
+    expect(btn(w, 'Пришёл: Артём').attributes('aria-pressed')).toBe('true')
+    failure = { code: 'booking.attendance_too_early' }
+    await save(w).trigger('click')
+    await flushPromises()
+    expect(w.get('[role="alert"]').text()).toContain('откроется с начала события')
+  })
+
+  it('does not mark a booking that waits for payment and says why', () => {
+    const w = mountMarks({}, [row(1, 'Артём'), row(2, 'Никита', { status: 'pending_payment' })])
+    expect(w.find('button[aria-label="Пришёл: Никита"]').exists()).toBe(false)
+    expect(w.text()).toContain('Не отмечаются, пока не оплачены: Никита')
+  })
+})
