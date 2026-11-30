@@ -95,7 +95,8 @@ async function render() {
   await flushPromises()
   return mounted
 }
-const rosterLink = () => wrapper!.findAll('a').find((a) => a.attributes('href')?.endsWith('/roster'))
+const rosterLink = () =>
+  wrapper!.findAll('a').find((a) => a.attributes('href')?.endsWith('/roster'))
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-10-03T10:00:00Z') })
