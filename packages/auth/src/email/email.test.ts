@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { consoleEmailDriver } from './console-driver'
-import { unisenderEmailDriver } from './unisender-driver'
 
 import { getEmailDriver } from './index'
 
@@ -19,11 +18,6 @@ describe('getEmailDriver', () => {
   it('returns console driver for EMAIL_DRIVER=console', () => {
     process.env.EMAIL_DRIVER = 'console'
     expect(getEmailDriver()).toBe(consoleEmailDriver)
-  })
-
-  it('returns unisender driver for EMAIL_DRIVER=unisender', () => {
-    process.env.EMAIL_DRIVER = 'unisender'
-    expect(getEmailDriver()).toBe(unisenderEmailDriver)
   })
 
   it('throws for unknown driver', () => {
@@ -47,13 +41,5 @@ describe('consoleEmailDriver', () => {
     expect(output).toContain('a@test.by')
     expect(output).toContain('Код')
     expect(output).toContain('1234')
-  })
-})
-
-describe('unisenderEmailDriver', () => {
-  it('throws not-implemented (Phase 9)', async () => {
-    await expect(
-      unisenderEmailDriver.send({ to: 'a@test.by', subject: 's', text: 't' }),
-    ).rejects.toThrow(/not implemented/)
   })
 })

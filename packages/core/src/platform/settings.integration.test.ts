@@ -344,6 +344,25 @@ describe('platform settings (integration)', { timeout: 60_000 }, () => {
     }
   })
 
+  it('smtp status follows the actual SMTP configuration, not just the driver name', () => {
+    const complete = {
+      NODE_ENV: 'production',
+      EMAIL_DRIVER: 'smtp',
+      SMTP_HOST: 'mail.example.test',
+      SMTP_PORT: '465',
+      SMTP_TLS: 'implicit',
+      SMTP_USER: 'no-reply@example.test',
+      SMTP_PASSWORD: 'secret-value',
+      SMTP_FROM_ADDRESS: 'no-reply@example.test',
+    }
+    expect(buildReadonlyStatus(complete).integrations.smtp).toBe(true)
+    expect(buildReadonlyStatus({ ...complete, SMTP_HOST: '' }).integrations.smtp).toBe(false)
+    expect(buildReadonlyStatus({ ...complete, EMAIL_DRIVER: 'console' }).integrations.smtp).toBe(
+      false,
+    )
+    expect(JSON.stringify(buildReadonlyStatus(complete))).not.toContain('secret-value')
+  })
+
   it('feature flags follow the exact-true rule and only allowlisted names are listed', () => {
     const readonly = buildReadonlyStatus({
       EVENT_BALANCE_ENFORCED: 'true',
