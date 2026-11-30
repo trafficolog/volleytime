@@ -128,6 +128,8 @@ describe('payment history HTTP (integration)', () => {
     expect(Object.keys(rows[0]!).sort()).toEqual([
       'amount',
       'bookingId',
+      // действующее заявление «Я оплатил» (30.2.2), аддитивно
+      'claim',
       // взнос в сбор (21.2.4), аддитивно
       'collection',
       'createdAt',
