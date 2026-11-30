@@ -37,6 +37,9 @@ const PUBLIC_LOGO = /^\/api\/organizations\/[^/]+\/logo\/?$/
  */
 const PUBLIC_HTML = /^\/(?:e|g|volleyball)\/[^/]+\/?$|^\/sitemap\.xml$/
 
+/** Переписка по ссылке из письма (29.1.2): без входа, читает БД — тот же публичный лимит (перебор). */
+const SUPPORT_LINK = /^\/api\/support\/t\/[^/]*\/?$/
+
 export default defineEventHandler((event) => {
   const path = getRequestURL(event).pathname
   if (event.method === 'GET' && PUBLIC_LOGO.test(path)) {
@@ -57,7 +60,7 @@ export default defineEventHandler((event) => {
     return
   }
   const isAuth = path.startsWith('/api/auth/') && event.method !== 'GET' // get-session дергается на каждой навигации
-  const isPublicApi = path.startsWith('/api/public/')
+  const isPublicApi = path.startsWith('/api/public/') || SUPPORT_LINK.test(path)
   // короткая ссылка группы `/<имя>` (21.2.16) ищется в БД — тот же публичный лимит
   const isPublic =
     isPublicApi || PUBLIC_HTML.test(path) || (event.method === 'GET' && !!shortLinkCandidate(path))

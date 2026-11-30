@@ -58,7 +58,6 @@ import { assertRootAdmin } from '../permissions/root'
 import { getDb, inTransaction, systemContext, type ServiceContext } from '../shared/context'
 
 import { SUPPORT_TOKEN_RE, hashSupportToken } from './delivery'
-
 import {
   SupportAssigneeInvalidError,
   SupportLinkInvalidError,
@@ -802,16 +801,15 @@ export const platformSupportService = {
 }
 
 /**
- * Автозакрытие (планировщик): «есть ответ» без реакции 2 дня — отметка `autoclose_warned_at`
- * и «Закроем через сутки» автору (29.1.2) в одной транзакции, ещё через сутки после отметки — «решено» с
- * системным сообщением и записью журнала. Обе операции выбирают строки по состоянию на `now` и
+ * Автозакрытие (планировщик): «есть ответ» без реакции 2 дня — отметка `autoclose_warned_at` и
+ * «Закроем через сутки» автору (29.1.2) в одной транзакции; ещё через сутки после отметки —
+ * «решено» с системным сообщением, записью журнала и уведомлением автору. Обе операции выбирают строки по состоянию на `now` и
  * идемпотентны: повторный и параллельный проходы не ставят вторую отметку и не закрывают дважды.
  */
 export async function runSupportAutoClose(
   now: Date = new Date(),
 ): Promise<{ warned: number[]; solved: number[] }> {
   const ctx = systemContext()
-  const db = getDb(ctx)
   const warned = await inTransaction(ctx, async (tx) => {
     const txDb = getDb(tx)
     const rows = await txDb

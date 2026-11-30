@@ -14,9 +14,10 @@ import { buildRosterBlock, ROSTER_DENIED, ROSTER_MARK, type RosterReply } from '
  * предложение по Telegram id нажавшего, поэтому чужое событие даёт `not_found`.
  *   cx — «Не смогу»: спросить подтверждение; cy — подтвердить отмену; cn — оставить запись;
  *   oa — «Беру место»: принять предложение из листа ожидания;
- *   rs — «Кто уже играет» (21.4.9): показать состав события участнику группы (только чтение).
+ *   rs — «Кто уже играет» (21.4.9): показать состав события участнику группы (только чтение);
+ *   ss — «Вопрос решён» (29.1.2): id обращения; web закрывает только обращение нажавшего.
  */
-export const CALLBACK_RE = /^(cx|cy|cn|oa|rs):(\d{1,10})$/
+export const CALLBACK_RE = /^(cx|cy|cn|oa|rs|ss):(\d{1,10})$/
 
 /** D-14: оплаченные места освобождаются без автоматического возврата (как у организатора). */
 export const CANCEL_QUESTION =
@@ -28,6 +29,8 @@ export const OFFER_DONE = '✅ Место подтверждено.'
 export const OFFER_EXPIRED = '⌛ Время на подтверждение вышло — место ушло дальше.'
 export const OFFER_CLOSED = '⚠️ Запись на игру закрыта.'
 export const OFFER_NOT_FOUND = '⚠️ Предложение не найдено.'
+export const SUPPORT_SOLVED = '✅ Вопрос решён — обращение закрыто.'
+const SUPPORT_NOT_FOUND = 'Обращение не найдено'
 const TEXT_LIMIT = 4096
 const STALE = 'Кнопка устарела, откройте /my'
 const TOO_FAST = 'Слишком часто, подождите немного'
@@ -122,6 +125,17 @@ export function registerCallbackHandler(bot: Bot<BotContext>): void {
       if (!settled(line)) await editMessage(ctx, `${base}\n\n${line}`, msg.entities, linkRows(rows))
     }
 
+    if (action === 'ss') {
+      // eventId здесь — id обращения; права проверяет web по Telegram id нажавшего
+      const res = await callWeb<{ result: 'solved' | 'not_found' }>('support-solve', {
+        method: 'POST',
+        body: { telegramId: String(ctx.from.id), ticketId: eventId },
+      })
+      if (!res) return void (await ctx.answerCallbackQuery({ text: UNAVAILABLE_TEXT }))
+      if (res.result !== 'solved')
+        return void (await ctx.answerCallbackQuery({ text: SUPPORT_NOT_FOUND }))
+      return finish(SUPPORT_SOLVED, 'Обращение закрыто')
+    }
     if (action === 'rs') {
       const res = await callWeb<RosterReply>('event-roster', {
         method: 'POST',

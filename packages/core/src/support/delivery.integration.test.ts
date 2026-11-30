@@ -50,6 +50,7 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
   let author: number, owner: number, support: number, admin: number, finance: number
   let orgId: number
   let clock = T0.getTime()
+  const webUrl = process.env.NUXT_PUBLIC_WEB_URL
 
   const tg = () => BigInt(8_000_000 + ++seq)
   const newUser = async (label: string, extra: Partial<typeof users.$inferInsert> = {}) => {
@@ -121,6 +122,8 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
 
   afterAll(async () => {
     setSupportEmailSender(null)
+    if (webUrl === undefined) delete process.env.NUXT_PUBLIC_WEB_URL
+    else process.env.NUXT_PUBLIC_WEB_URL = webUrl
     await truncateAll()
     await db.delete(auditLog)
     await db.delete(scheduledJobs)

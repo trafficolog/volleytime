@@ -239,6 +239,8 @@ describe('support tickets API (29.1.1)', () => {
     setSupportEmailSender(async (m) => {
       emails.push(m)
     })
+    const webUrl = process.env.NUXT_PUBLIC_WEB_URL
+    process.env.NUXT_PUBLIC_WEB_URL = 'https://vt.test'
     try {
       await db.delete(scheduledJobs)
       await db.update(users).set({ telegramUserId: null }).where(eq(users.id, stranger))
@@ -268,6 +270,8 @@ describe('support tickets API (29.1.1)', () => {
       expect(again.status).toBe(404)
       expect(codeOf(again.body)).toBe('support.link_invalid')
     } finally {
+      if (webUrl === undefined) delete process.env.NUXT_PUBLIC_WEB_URL
+      else process.env.NUXT_PUBLIC_WEB_URL = webUrl
       setSupportEmailSender(null)
       await db.delete(scheduledJobs)
     }
