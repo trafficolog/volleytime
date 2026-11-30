@@ -454,6 +454,43 @@ Migration `0042_platform_settings` is additive ([ADR-22-3-1](../../architecture/
 - **Bot image.** The bot bundles `@volley-time/shared` and `zod` (`tsup` `noExternal`); `pnpm-lock.yaml` changed only by `zod` for `packages/shared` and the workspace link `@volley-time/shared` for `apps/bot` (owner permission 2026-11-20). The runtime image is unchanged apart from the bundle.
 - **Manual check after activation** (read-only): `SELECT key, value, version FROM platform_settings ORDER BY key;` returns no rows until root saves a setting (then one row per changed key, `version` growing by one per change), and `SELECT action, count(*) FROM audit_log WHERE entity_type = 'platform_setting' OR action LIKE 'event_balance.unlimited_%' GROUP BY action;` shows one `platform_setting.updated` per changed key and one `event_balance.unlimited_*` record per unlimited change.
 
+## Email: SMTP of the owner's domain (Task 29.1.4, decision D-35)
+
+Email (the sign-in code, later support replies) is sent through the SMTP server of the owner's own domain; Unisender is not used and its driver is removed (owner decision 2026-11-30, [decision log](../decisions/2026-10-12-reference-v3-decisions.md#d-35)). No schema change and no flag: application rollback to the previous release needs nothing special.
+
+**Variables.** All are repository secrets except `EMAIL_DRIVER`, which is a nonsecret repository variable. The Deploy step «Prepare production env» passes them and `scripts/render-production-env.mjs` writes them into `.env.production` (web receives them through `env_file: .env`). The password is never stored in the database; Root Admin only shows the status «SMTP подключён» (`integrations.smtp`), which is true only when `EMAIL_DRIVER=smtp` and the whole set below is valid.
+
+| Name                | Meaning                                                                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `EMAIL_DRIVER`      | `smtp` in production. `console` (default of the renderer) writes sign-in codes to the log: only until SMTP is connected            |
+| `SMTP_HOST`         | SMTP server host name                                                                                                              |
+| `SMTP_PORT`         | `465` (implicit TLS) or `587` (STARTTLS)                                                                                           |
+| `SMTP_TLS`          | `implicit` or `starttls` (STARTTLS is required, no plaintext fallback); `none` exists only outside production for a local receiver |
+| `SMTP_USER`         | login                                                                                                                              |
+| `SMTP_PASSWORD`     | password; must not contain `$` (Compose `env_file` interpolation: the renderer refuses it)                                         |
+| `SMTP_FROM_ADDRESS` | sender address, for example `no-reply@<domain>`; the domain must be the one with SPF/DKIM/DMARC below                              |
+| `SMTP_FROM_NAME`    | optional sender name, for example `Volley Time`                                                                                    |
+| `SMTP_REPLY_TO`     | optional Reply-To address                                                                                                          |
+
+**Rollout.** Set the secrets first, then the variable `EMAIL_DRIVER=smtp`, then Deploy a **new** `prod` SHA (the values take effect only with a new Deploy, as for the other flags). The renderer fails before writing anything when `EMAIL_DRIVER=smtp` has a missing key (only key names are printed). Web also checks the settings at start: in production an unset `EMAIL_DRIVER`, `memory`, an unknown driver or an incomplete or invalid `smtp` set stops the process with a message naming the variables (never their values); an explicit `console` starts with a warning. Rollback of the email change: unset `EMAIL_DRIVER` in the repository variables (renders `console`; sign-in codes appear in the web log until SMTP is fixed) and Deploy again, or Deploy the previous `prod` SHA.
+
+**Outbound access.** The VPS must reach `SMTP_HOST` on the chosen port (465 or 587; port 25 is often blocked and is not used).
+
+**DNS of the sender domain** (the domain of `SMTP_FROM_ADDRESS`):
+
+- **SPF** — one TXT record on the domain that authorises the SMTP server, for example `v=spf1 ip4:<SMTP server IP> -all` (or the `include:` of the mail provider). A domain has exactly one SPF record.
+- **DKIM** — the **SMTP server signs** outgoing mail (key pair on the mail server or provider); the application does not sign and holds no DKIM private key (decision D-35 keeps secrets minimal in the app environment). Publish the public key as TXT `<selector>._domainkey.<domain>` exactly as the mail server prints it.
+- **DMARC** — TXT `_dmarc.<domain>`: start with `v=DMARC1; p=none; rua=mailto:<mailbox of the owner>`, read the aggregate reports for a couple of weeks, then tighten to `p=quarantine`. Alignment: the `From` domain must match the SPF envelope domain or the DKIM `d=` domain.
+- Reverse DNS (PTR) of the SMTP server IP resolves to its host name.
+
+**Smoke (after Deploy, with real mail):**
+
+1. Root Admin → Settings shows «SMTP подключён» (integrations).
+2. `docker compose logs web` after start has no `[config]` line about email.
+3. Request a sign-in code on the web login for a mailbox you control outside the domain (for example a Gmail address): the letter arrives within a minute, from the configured name and address, with the 6-digit code.
+4. In the received message open the original headers: `Authentication-Results` shows `spf=pass`, `dkim=pass`, `dmarc=pass`. A fail points to the DNS record above.
+5. A wrong `SMTP_PASSWORD` shows in the log only as `Email delivery failed (auth)`; the log never contains the password, the code or the recipient. Record the result as release evidence.
+
 ## Path B — GHCR (explicit manual alternative)
 
 Use only after immutable-SHA pulls and registry authentication/reachability are verified. Dispatch **Deploy** on `prod` with `deployment_mode=ghcr`. Runner build/push and Git bundle delivery remain source-gated.

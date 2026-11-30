@@ -182,6 +182,15 @@ jobs:
           BOT_INTERNAL_SECRET: ${{ secrets.BOT_INTERNAL_SECRET }}
           WEB_URL: ${{ secrets.WEB_URL }}
           BOT_MODE: ${{ vars.PRODUCTION_BOT_MODE }}
+          EMAIL_DRIVER: ${{ vars.EMAIL_DRIVER }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_TLS: ${{ secrets.SMTP_TLS }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_FROM_ADDRESS: ${{ secrets.SMTP_FROM_ADDRESS }}
+          SMTP_FROM_NAME: ${{ secrets.SMTP_FROM_NAME }}
+          SMTP_REPLY_TO: ${{ secrets.SMTP_REPLY_TO }}
           EVENT_SPLIT_PRICING_ENABLED: ${{ vars.EVENT_SPLIT_PRICING_ENABLED }}
           EVENT_BALANCE_ENFORCED: ${{ vars.EVENT_BALANCE_ENFORCED }}
           EVENT_MULTI_SEAT_ENABLED: ${{ vars.EVENT_MULTI_SEAT_ENABLED }}

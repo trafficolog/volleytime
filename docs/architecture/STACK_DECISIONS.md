@@ -212,6 +212,8 @@ Phase 9 — Selectel Object Storage (если выбран Selectel под VPS),
 
 ## Email: предварительно Unisender Go или Postmark (Phase 3)
 
+> **Заменено решением владельца 2026-11-30 ([D-35](../operations/decisions/2026-10-12-reference-v3-decisions.md#d-35)):** почта идёт через SMTP-сервер собственного домена (`EMAIL_DRIVER=smtp`, `nodemailer`), Unisender не используется; настройка — [runbook деплоя](../operations/runbooks/deploy.md). Раздел ниже — исторический.
+
 ### Контекст
 
 Email критичен для passwordless auth (email-code). Нужен:

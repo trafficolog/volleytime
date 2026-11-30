@@ -25,6 +25,24 @@ const OPTIONAL = [
   'SMOKE_TG_ID',
   'BACKUP_AGE_RECIPIENT',
   'HEALTHCHECK_URL',
+  // Own-domain SMTP (29.1.4, D-35); all secrets, used only when EMAIL_DRIVER=smtp.
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_TLS',
+  'SMTP_USER',
+  'SMTP_PASSWORD',
+  'SMTP_FROM_ADDRESS',
+  'SMTP_FROM_NAME',
+  'SMTP_REPLY_TO',
+]
+
+const SMTP_REQUIRED = [
+  'SMTP_HOST',
+  'SMTP_PORT',
+  'SMTP_TLS',
+  'SMTP_USER',
+  'SMTP_PASSWORD',
+  'SMTP_FROM_ADDRESS',
 ]
 
 // Nonsecret repository variables; see the deploy runbook for when each one may be enabled.
@@ -71,6 +89,30 @@ const botMode = valueOf('BOT_MODE').trim() || DEFAULTS.BOT_MODE
 if (!['polling', 'webhook'].includes(botMode)) {
   console.error('[prod-env] BOT_MODE must be polling or webhook')
   process.exit(1)
+}
+
+// Email (29.1.4, D-35): console keeps the previous behaviour until SMTP is configured; smtp needs
+// the full set. Only key names are printed, never values.
+const emailDriver = valueOf('EMAIL_DRIVER').trim() || DEFAULTS.EMAIL_DRIVER
+if (!['console', 'smtp'].includes(emailDriver)) {
+  console.error('[prod-env] EMAIL_DRIVER must be console or smtp')
+  process.exit(1)
+}
+if (emailDriver === 'smtp') {
+  const missingSmtp = SMTP_REQUIRED.filter((key) => valueOf(key).trim() === '')
+  if (missingSmtp.length) {
+    console.error(`[prod-env] EMAIL_DRIVER=smtp but missing keys: ${missingSmtp.join(', ')}`)
+    process.exit(1)
+  }
+  if (!['implicit', 'starttls'].includes(valueOf('SMTP_TLS').trim())) {
+    console.error('[prod-env] SMTP_TLS must be implicit or starttls')
+    process.exit(1)
+  }
+  if (valueOf('SMTP_PASSWORD').includes('$')) {
+    // Compose interpolates $ in env_file values; the password would be silently altered.
+    console.error('[prod-env] SMTP_PASSWORD must not contain $ (Compose env_file interpolation)')
+    process.exit(1)
+  }
 }
 
 // Scheduler pass interval (20.3.1): unset uses the code default, otherwise an integer 1–60 s.
