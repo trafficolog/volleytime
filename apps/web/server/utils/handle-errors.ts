@@ -21,6 +21,7 @@ import {
   NotificationSettingsError,
   OrganizationLifecycleError,
   GroupPageError,
+  SupportError,
 } from '@volley-time/core'
 
 /** HTTP-статусы для доменных error-кодов. */
@@ -53,6 +54,12 @@ const CODE_STATUS: Record<string, number> = {
   'platform.user_cannot_block_root': 422,
   'platform.user_already_blocked': 409,
   'platform.user_not_blocked': 409,
+  // обращения в поддержку (29.1.1, P-22)
+  'support.ticket_not_found': 404,
+  'support.ticket_closed': 409,
+  'support.ticket_solved': 409,
+  'support.organization_unavailable': 403,
+  'support.assignee_invalid': 422,
   // команда платформы (29.3.1, R-15)
   'platform.staff_not_found': 404,
   'platform.staff_exists': 409,
@@ -249,7 +256,8 @@ export function handleServiceError(e: unknown): never {
     e instanceof ScheduleSlotError ||
     e instanceof NotificationSettingsError ||
     e instanceof OrganizationLifecycleError ||
-    e instanceof GroupPageError
+    e instanceof GroupPageError ||
+    e instanceof SupportError
   ) {
     const status = CODE_STATUS[e.code] ?? 400
     // доменная ошибка может нести безопасные детали ответа (например, `{ date, limit }` дневного лимита)
