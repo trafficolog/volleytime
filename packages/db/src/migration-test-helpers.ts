@@ -26,11 +26,24 @@ async function columnApplied(url: string, table: string, column: string): Promis
 }
 
 /**
+ * Откат 0053 (30.2.2) отказывает, пока есть заявления «Я оплатил»; тесты старых миграций работают
+ * на базах без них. Помощник откатывает 0053 и возвращает тег; следующая миграция добавляет свой
+ * шаг сюда.
+ */
+export async function rollbackPaymentClaims(url: string): Promise<string> {
+  const tag = await rollbackLastMigration(url)
+  if (tag !== '0053_payment_claims') throw new Error(`expected 0053 to roll back first, got ${tag}`)
+  return tag
+}
+
+/**
  * Откат 0052 (29.1.1) отказывает, пока есть обращения в поддержку; тесты старых миграций работают
  * на базах без них. Помощник откатывает 0052 и возвращает тег; следующая миграция добавляет свой
  * шаг сюда.
  */
 export async function rollbackSupportTickets(url: string): Promise<string> {
+  // 30.2.2: новая миграция откатывается первой; повторный вызов после отказа 0052 её уже не найдёт
+  if (await columnApplied(url, 'payments', 'claimed_at')) await rollbackPaymentClaims(url)
   const tag = await rollbackLastMigration(url)
   if (tag !== '0052_support_tickets')
     throw new Error(`expected 0052 to roll back first, got ${tag}`)
