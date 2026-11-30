@@ -30,8 +30,8 @@ let seq = 0
 async function load() {
   const mine = ++seq
   try {
-    const next = await $fetch<PaymentClaimView>(url.value)
-    if (mine === seq) view.value = next
+    const { claim } = await $fetch<{ claim: PaymentClaimView }>(url.value)
+    if (mine === seq) view.value = claim
   } catch {
     // экран оплаты остаётся рабочим: реквизиты показывает соседний блок
     if (mine === seq) view.value = null
@@ -56,9 +56,12 @@ async function send(method: 'POST' | 'DELETE', body?: { method: ClaimMethod }) {
   error.value = ''
   const mine = ++seq
   try {
-    const next = await $fetch<PaymentClaimView>(url.value, body ? { method, body } : { method })
+    const { claim } = await $fetch<{ claim: PaymentClaimView }>(
+      url.value,
+      body ? { method, body } : { method },
+    )
     if (mine !== seq) return
-    view.value = next
+    view.value = claim
     choosing.value = false
     emit('changed')
   } catch (e) {

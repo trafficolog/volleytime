@@ -5,15 +5,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PlayerPaymentClaim from './PlayerPaymentClaim.vue'
 
 const fetchMock = vi.fn()
+// ответ API: { claim: PaymentClaimView }
 const view = (extra: Record<string, unknown> = {}) => ({
-  bookingId: 7,
-  state: 'unpaid',
-  claimMethod: null,
-  claimedAt: null,
-  amount: 1500,
-  currency: 'BYN',
-  seats: 1,
-  ...extra,
+  claim: {
+    bookingId: 7,
+    state: 'unpaid',
+    claimMethod: null,
+    claimedAt: null,
+    amount: 1500,
+    currency: 'BYN',
+    seats: 1,
+    ...extra,
+  },
 })
 const URL = '/api/organizations/30/bookings/7/payment-claim'
 

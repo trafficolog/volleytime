@@ -322,8 +322,10 @@ describe('«Я оплатил» in the pending queue (30.2.2)', () => {
       .trigger('click')
     await flushPromises()
     expect(askConfirm).toHaveBeenCalledTimes(1)
-    expect(String(askConfirm.mock.calls[0]?.[0])).toContain('заявление')
-    expect(String(askConfirm.mock.calls[0]?.[0])).not.toContain('Запись будет отменена')
+    expect(String((askConfirm.mock.calls as unknown[][])[0]?.[0])).toContain('заявление')
+    expect(String((askConfirm.mock.calls as unknown[][])[0]?.[0])).not.toContain(
+      'Запись будет отменена',
+    )
     expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/77/payment-confirm', {
       method: 'POST',
       body: { decision: 'reject' },

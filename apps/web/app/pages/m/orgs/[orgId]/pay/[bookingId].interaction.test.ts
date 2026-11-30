@@ -50,7 +50,7 @@ const booking = (
   ...over,
 })
 
-let claimView: Record<string, unknown> = {
+const claimView: Record<string, unknown> = {
   bookingId: 7,
   state: 'unpaid',
   claimMethod: null,
@@ -75,7 +75,7 @@ async function render(bookings: unknown[]) {
     url.endsWith('/payment-methods')
       ? { methods }
       : url.endsWith('/payment-claim')
-        ? claimView
+        ? { claim: claimView }
         : { bookings },
   )
   const host = defineComponent({ render: () => h(Suspense, null, { default: () => h(Pay) }) })
