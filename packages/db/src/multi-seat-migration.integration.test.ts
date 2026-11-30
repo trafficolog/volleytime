@@ -55,10 +55,13 @@ describe('migration 0025 multi-seat booking (integration)', { timeout: 60_000 },
     return NEW_COLUMNS.filter(([t, c]) => present.has(`${t}.${c}`)).length
   }
 
+  // триггеры таблиц 0025: у поздних миграций свои (29.1.1 — номер обращения)
   async function triggers(sql: postgres.Sql) {
     return (
       await sql<{ tgname: string }[]>`
-        SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname`
+        SELECT tgname FROM pg_trigger
+        WHERE NOT tgisinternal AND tgrelid IN ('bookings'::regclass, 'payments'::regclass)
+        ORDER BY tgname`
     ).map((r) => r.tgname)
   }
 
