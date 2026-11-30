@@ -30,7 +30,7 @@ import {
   MultiSeatDisabledError,
   WalkInNotMemberError,
 } from './errors'
-import { bookingService } from './service'
+import { bookingService, toCoachRosterRow } from './service'
 
 /**
  * Task 30.2.1 (P-19): посещаемость — «опоздал», места записи, «пришёл без записи», окно отметки,
@@ -345,6 +345,69 @@ describe('attendanceService (integration, 30.2.1)', () => {
     expect(await savedAudit(ev.id)).toHaveLength(0)
   })
 
+  it('roster rows expose attendance (null before the mark) for manager and coach rows', async () => {
+    const ev = await makeEvent()
+    const p = await newPlayer()
+    const b = await bookingService.book({ userId: p }, orgId, ev.id, { method: 'free', seats: 2 })
+    let [r] = await bookingService.listByEvent({ userId: ownerId }, orgId, ev.id)
+    expect(r!.attendance).toEqual({ seats: null, source: null, markedAt: null })
+    await startedAgo(ev.id, 1)
+    await attendanceService.save(
+      { userId: ownerId },
+      orgId,
+      ev.id,
+      { marks: [{ bookingId: b.id, seats: ['late', 'no_show'] }] },
+      manager,
+    )
+    ;[r] = await bookingService.listByEvent({ userId: ownerId }, orgId, ev.id)
+    expect(r!.attendance).toMatchObject({ seats: ['late', 'no_show'], source: 'manual' })
+    expect(r!.attendance.markedAt).toBeInstanceOf(Date)
+    const coachRow = toCoachRosterRow(r!)
+    expect(coachRow.attendance).toEqual(r!.attendance)
+    // тренеру по-прежнему без денег
+    expect(Object.keys(coachRow).sort()).toEqual(
+      [
+        'attendance',
+        'bookedAt',
+        'eventId',
+        'id',
+        'seats',
+        'status',
+        'user',
+        'waitlistSeats',
+      ].sort(),
+    )
+  })
+
+  it('rejects marks and walk-ins for a draft event', async () => {
+    const ev = await makeEvent()
+    const p = await newPlayer()
+    const walker = await newPlayer()
+    const b = await bookingService.book({ userId: p }, orgId, ev.id, { method: 'free' })
+    await startedAgo(ev.id, 1)
+    await db.update(events).set({ status: 'draft' }).where(eq(events.id, ev.id))
+    await expect(
+      attendanceService.save(
+        { userId: ownerId },
+        orgId,
+        ev.id,
+        { marks: [{ bookingId: b.id, status: 'attended' }] },
+        manager,
+      ),
+    ).rejects.toThrow(EventNotBookableError)
+    await expect(
+      attendanceService.save(
+        { userId: ownerId },
+        orgId,
+        ev.id,
+        { walkIns: [{ userId: walker }] },
+        manager,
+      ),
+    ).rejects.toThrow(EventNotBookableError)
+    expect((await row(b.id)).status).toBe('confirmed')
+    expect(await db.select().from(bookings).where(eq(bookings.userId, walker))).toHaveLength(0)
+  })
+
   describe('walk-in («пришёл без записи»)', () => {
     it('creates a booking after the fact without payment, over capacity', async () => {
       const ev = await makeEvent(1)
@@ -600,6 +663,65 @@ describe('attendanceService (integration, 30.2.1)', () => {
         manager,
       )
       expect(await row(bU.id)).toMatchObject({ status: 'attended', attendanceSource: 'manual' })
+    })
+
+    it('events stuck on unpaid split shares do not crowd out ordinary events at a small limit', async () => {
+      for (let i = 0; i < 3; i++) {
+        const s = await makeEvent()
+        await db
+          .update(events)
+          .set({
+            priceMode: 'split',
+            price: 0,
+            targetAmount: 3000,
+            pricingSettledAt: new Date(),
+            pricingParticipantCount: 1,
+            status: 'published',
+          })
+          .where(eq(events.id, s.id))
+        // подтверждённая запись без оплаченной доли: автоматически не отмечается никогда
+        const u = await newPlayer()
+        await db.insert(bookings).values({
+          eventId: s.id,
+          userId: u,
+          organizationId: orgId,
+          status: 'confirmed',
+          method: 'cash',
+          seats: 1,
+          bookedAt: new Date(),
+          confirmedAt: new Date(),
+        })
+        await startedAgo(s.id, 60 + i)
+      }
+      const ev = await makeEvent()
+      const p = await newPlayer()
+      const b = await bookingService.book({ userId: p }, orgId, ev.id, { method: 'free' })
+      await db
+        .update(organizations)
+        .set({ autoNoShowSince: new Date(Date.now() - 30 * 24 * HOUR) })
+        .where(eq(organizations.id, orgId))
+      await startedAgo(ev.id, 30)
+      expect(await attendanceService.autoMarkNoShows(new Date(), 1)).toBe(1)
+      expect((await row(b.id)).status).toBe('no_show')
+    })
+
+    it('processes the earliest events first', async () => {
+      await db
+        .update(organizations)
+        .set({ autoNoShowSince: new Date(Date.now() - 30 * 24 * HOUR) })
+        .where(eq(organizations.id, orgId))
+      const ids: number[] = []
+      for (const ago of [30, 50, 40]) {
+        const e = await makeEvent()
+        const u = await newPlayer()
+        const bk = await bookingService.book({ userId: u }, orgId, e.id, { method: 'free' })
+        await startedAgo(e.id, ago)
+        ids.push(bk.id)
+      }
+      expect(await attendanceService.autoMarkNoShows(new Date(), 1)).toBe(1)
+      expect((await row(ids[1]!)).status).toBe('no_show')
+      expect((await row(ids[0]!)).status).toBe('confirmed')
+      expect((await row(ids[2]!)).status).toBe('confirmed')
     })
 
     it('skips events before the switch-on moment and groups that disabled it', async () => {
