@@ -49,7 +49,7 @@ describe('windowNote', () => {
       'Отметка откроется с начала события — в 20:00',
     )
     expect(windowNote(attendanceWindowOf(START, at(1), false), tz)).toContain('Отметка открыта')
-    expect(windowNote(attendanceWindowOf(START, at(30), true), tz)).toContain('организатора')
+    expect(windowNote(attendanceWindowOf(START, at(30), true), tz)).toContain('только организатор')
     expect(windowNote(attendanceWindowOf(START, at(30), false), tz)).toContain(
       'Окно отметки закрыто',
     )
@@ -58,10 +58,9 @@ describe('windowNote', () => {
 
 describe('seats drafts', () => {
   it('starts from the saved per-seat marks', () => {
-    expect(initialSeats(row({ seats: 2, attendance: { seats: ['late', 'no_show'], source: 'manual' } }))).toEqual([
-      'late',
-      'no_show',
-    ])
+    expect(
+      initialSeats(row({ seats: 2, attendance: { seats: ['late', 'no_show'], source: 'manual' } })),
+    ).toEqual(['late', 'no_show'])
   })
 
   it('falls back to the booking status for records marked before per-seat marks', () => {
@@ -129,14 +128,10 @@ describe('buildAttendancePayload', () => {
   })
 
   it('adds walk-ins; seats only above one', () => {
-    const result = buildAttendancePayload(
-      [],
-      {},
-      [
-        { userId: 5, status: 'late', seats: 1 },
-        { userId: 6, status: 'attended', seats: 2 },
-      ],
-    )
+    const result = buildAttendancePayload([], {}, [
+      { userId: 5, status: 'late', seats: 1 },
+      { userId: 6, status: 'attended', seats: 2 },
+    ])
     expect(result).toEqual({
       ok: true,
       body: {
