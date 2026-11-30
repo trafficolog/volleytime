@@ -371,12 +371,120 @@ describe('attendanceService (integration, 30.2.1)', () => {
         'bookedAt',
         'eventId',
         'id',
+        'markable',
         'seats',
         'status',
         'user',
         'waitlistSeats',
       ].sort(),
     )
+  })
+
+  it('roster rows carry a money-free `markable` flag for manager and coach', async () => {
+    const ev = await makeEvent()
+    const p1 = await newPlayer()
+    const p2 = await newPlayer()
+    const bPaid = await bookingService.book({ userId: p1 }, orgId, ev.id, { method: 'free' })
+    const bFree = await bookingService.book({ userId: p2 }, orgId, ev.id, { method: 'free' })
+    await db.update(bookings).set({ status: 'pending_payment' }).where(eq(bookings.id, bFree.id))
+    const rows = await bookingService.listByEvent({ userId: ownerId }, orgId, ev.id)
+    const unpaid = rows.find((r) => r.id === bFree.id)!
+    expect(unpaid.status).toBe('pending_payment')
+    expect(unpaid.markable).toBe(false)
+    const confirmed = rows.find((r) => r.id === bPaid.id)!
+    // тренер: статус оплаты скрыт (confirmed), но неотмечаемость видна флагом без денег
+    const coachUnpaid = toCoachRosterRow(unpaid)
+    expect(coachUnpaid.status).toBe('confirmed')
+    expect(coachUnpaid.markable).toBe(false)
+    expect(Object.keys(coachUnpaid).sort()).toEqual(
+      [
+        'attendance',
+        'bookedAt',
+        'eventId',
+        'id',
+        'markable',
+        'seats',
+        'status',
+        'user',
+        'waitlistSeats',
+      ].sort(),
+    )
+    expect(toCoachRosterRow(confirmed).markable).toBe(confirmed.status === 'confirmed')
+  })
+
+  it('split without a paid share is not markable; with a paid share it is', async () => {
+    const ev = await makeEvent()
+    await db
+      .update(events)
+      .set({
+        priceMode: 'split',
+        price: 0,
+        targetAmount: 3000,
+        pricingSettledAt: new Date(),
+        pricingParticipantCount: 2,
+      })
+      .where(eq(events.id, ev.id))
+    const p1 = await newPlayer()
+    const p2 = await newPlayer()
+    const mk = (userId: number) =>
+      db
+        .insert(bookings)
+        .values({
+          eventId: ev.id,
+          userId,
+          organizationId: orgId,
+          status: 'confirmed',
+          method: 'cash',
+          seats: 1,
+          bookedAt: new Date(),
+          confirmedAt: new Date(),
+        })
+        .returning()
+    const [unpaid] = await mk(p1)
+    const [paid] = await mk(p2)
+    const [pay] = await db
+      .insert(payments)
+      .values({
+        bookingId: paid!.id,
+        bookingIncarnation: 1,
+        userId: p2,
+        organizationId: orgId,
+        amount: 1500,
+        method: 'cash',
+        status: 'succeeded',
+      })
+      .returning()
+    await db.update(bookings).set({ paymentId: pay!.id }).where(eq(bookings.id, paid!.id))
+    const rows = await bookingService.listByEvent({ userId: ownerId }, orgId, ev.id)
+    expect(rows.find((r) => r.id === unpaid!.id)!.markable).toBe(false)
+    expect(rows.find((r) => r.id === paid!.id)!.markable).toBe(true)
+  })
+
+  it('names the offending booking in a 422 and keeps the batch atomic', async () => {
+    const ev = await makeEvent()
+    const p1 = await newPlayer()
+    const p2 = await newPlayer()
+    const ok = await bookingService.book({ userId: p1 }, orgId, ev.id, { method: 'free' })
+    const bad = await bookingService.book({ userId: p2 }, orgId, ev.id, { method: 'free' })
+    await db.update(bookings).set({ status: 'pending_payment' }).where(eq(bookings.id, bad.id))
+    await startedAgo(ev.id, 1)
+    const err = await attendanceService
+      .save(
+        { userId: ownerId },
+        orgId,
+        ev.id,
+        {
+          marks: [
+            { bookingId: ok.id, status: 'attended' },
+            { bookingId: bad.id, status: 'attended' },
+          ],
+        },
+        manager,
+      )
+      .catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(EventNotBookableError)
+    expect((err as EventNotBookableError).details).toEqual({ bookingId: bad.id })
+    expect((await row(ok.id)).status).toBe('confirmed')
   })
 
   it('rejects marks and walk-ins for a draft event', async () => {
