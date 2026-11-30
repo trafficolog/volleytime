@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { BOOKING_METHOD_LABELS, displayName, formatMoneyRu } from '~/utils/labels'
-import { claimSubtitle } from '~/utils/payment-claim'
 import {
   offerTextOf,
   ORGANIZER_ROSTER_LABELS,
@@ -9,6 +8,7 @@ import {
   type RosterPricing,
   type RosterRowView,
 } from '~/utils/organizer-roster'
+import { claimSubtitle } from '~/utils/payment-claim'
 
 /**
  * Общая строка состава для организатора (20.5.6, 19.1.2): кабинет и Mini App. Статусы, «+N» и
