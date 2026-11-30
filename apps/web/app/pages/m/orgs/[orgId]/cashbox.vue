@@ -8,7 +8,13 @@ import {
   zonedInputToDate,
 } from '@volley-time/shared'
 
-import { LEDGER_CATEGORY_LABELS, displayName, formatMoneyRu, label } from '~/utils/labels'
+import {
+  LEDGER_CATEGORY_LABELS,
+  LEDGER_SOURCE_LABELS,
+  displayName,
+  formatMoneyRu,
+  label,
+} from '~/utils/labels'
 definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
 
 interface Balance {
@@ -26,6 +32,8 @@ interface Entry {
   currency: string
   description: string | null
   occurredAt: string
+  /** Откуда операция (30.2.2): подтверждение, на зале, вручную, система, возврат. */
+  source?: string
   event: { id: number; title: string; startsAt: string } | null
   author: { name: string | null; telegramUsername: string | null } | null
   payer: { name: string | null; telegramUsername: string | null } | null
@@ -221,6 +229,7 @@ const INCOME_CATS = ['contribution', 'carryover', 'donation', 'sponsorship', 'ot
 
 function entrySubtitle(e: Entry): string {
   const parts: string[] = [formatTime(e.occurredAt, tz.value)]
+  if (e.source) parts.push(label(LEDGER_SOURCE_LABELS, e.source))
   if (e.payer) parts.push(displayName(e.payer))
   if (e.event) parts.push(`${e.event.title}, ${formatDay(e.event.startsAt, tz.value)}`)
   if (e.description && e.category !== 'payment_income') parts.push(e.description)

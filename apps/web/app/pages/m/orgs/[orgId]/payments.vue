@@ -3,6 +3,12 @@ import { formatDay } from '@volley-time/shared'
 
 import { PAYMENT_METHOD_LABELS, displayName, formatPrice, label } from '~/utils/labels'
 import { pendingPaymentsSubtitle, pendingSeatsChip } from '~/utils/organizer-miniapp'
+import {
+  claimRejectQuestion,
+  claimSubtitle,
+  paymentConfirmUrl,
+  type ActiveClaimView,
+} from '~/utils/payment-claim'
 definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
 
 interface PendingPayment {
@@ -17,6 +23,9 @@ interface PendingPayment {
   event: { id: number; title: string; startsAt: string } | null
   plan: { name: string } | null
   collection?: { id: number; title: string } | null
+  bookingId?: number | null
+  /** «Я оплатил» (30.2.2): действующее заявление игрока, иначе `null`. */
+  claim?: ActiveClaimView | null
 }
 
 const route = useRoute()
@@ -108,17 +117,32 @@ async function act(p: PendingPayment, action: 'confirm' | 'reject') {
   actionError.value = ''
   busy.value = p.id
   try {
+    // заявление «Я оплатил»: отказ снимает только заявление, запись и платёж остаются (30.2.2)
+    const claimReject = action === 'reject' && !!p.claim && p.bookingId != null
     if (action === 'reject') {
       const ok = await askConfirm(
-        `Отклонить оплату ${displayName(p.user)}? ${p.event ? 'Запись будет отменена, место перейдёт следующему в листе ожидания.' : p.collection ? 'Касса не изменится.' : 'Абонемент не будет активирован.'}`,
+        claimReject
+          ? claimRejectQuestion(displayName(p.user))
+          : `Отклонить оплату ${displayName(p.user)}? ${p.event ? 'Запись будет отменена, место перейдёт следующему в листе ожидания.' : p.collection ? 'Касса не изменится.' : 'Абонемент не будет активирован.'}`,
       )
       if (!ok || !isCurrentPage(actionOrgId) || loadedOrgId.value !== actionOrgId) return
     }
     if (!isCurrentPage(actionOrgId) || loadedOrgId.value !== actionOrgId) return
-    await $fetch(`/api/organizations/${actionOrgId}/payments/${p.id}/${action}`, { method: 'POST' })
+    if (claimReject) {
+      await $fetch(paymentConfirmUrl(actionOrgId, p.bookingId!), {
+        method: 'POST',
+        body: { decision: 'reject' },
+      })
+    } else {
+      await $fetch(`/api/organizations/${actionOrgId}/payments/${p.id}/${action}`, {
+        method: 'POST',
+      })
+    }
     if (!isCurrentPage(actionOrgId) || loadedOrgId.value !== actionOrgId) return
     haptic(action === 'confirm' ? 'success' : 'warning')
-    items.value = items.value.filter((x) => x.id !== p.id)
+    // отказ по заявлению оставляет платёж в очереди уже без отметки: перечитываем список
+    if (claimReject) await load()
+    else items.value = items.value.filter((x) => x.id !== p.id)
   } catch (e) {
     if (!isCurrentPage(actionOrgId) || loadedOrgId.value !== actionOrgId) return
     haptic('error')
@@ -187,6 +211,9 @@ async function act(p: PendingPayment, action: 'confirm' | 'reject') {
               }}</VtChip>
               <VtChip v-if="p.plan" tone="flame">Абонемент</VtChip>
               <VtChip v-if="p.collection" tone="flame">Сбор</VtChip>
+              <VtChip v-if="p.claim" tone="amber" data-testid="claim-chip">{{
+                claimSubtitle(p.claim.method)
+              }}</VtChip>
               <span class="ml-auto text-[11px] text-vt-mute-2">{{ ago(p.createdAt) }}</span>
             </div>
             <div class="payment-actions flex gap-1.5 mt-3">

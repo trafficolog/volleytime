@@ -143,8 +143,9 @@ async function render() {
           },
           ErrorState: { props: ['message'], template: '<div role="alert">{{ message }}</div>' },
           PlayerPaymentInstructions: {
-            props: ['orgId', 'purpose'],
-            template: '<div data-test="pay-instructions" :data-purpose="purpose">{{ orgId }}</div>',
+            props: ['orgId', 'purposeOf'],
+            template:
+              '<div data-test="pay-instructions" :data-title="purposeOf?.title">{{ orgId }}</div>',
           },
           PlayerPaymentClaim: {
             props: ['orgId', 'bookingId'],
@@ -199,7 +200,6 @@ beforeEach(() => {
     definePageMeta: () => undefined,
     useRoute: () => route,
     useOrgTimezone: () => ({ tz: 'Europe/Minsk' }),
-    useAuth: () => ({ user: ref({ name: 'Артём Кузнецов' }) }),
     useTelegram: () => ({
       confirm: vi.fn(async () => true),
       haptic: vi.fn(),
@@ -711,8 +711,8 @@ describe('pay instructions on a pending booking (21.2.11)', () => {
     data.value.event.myBooking = myBooking({ method: 'transfer' })
     wrapper = await render()
     expect(wrapper.get('[data-test="pay-claim"]').text()).toBe('30:5')
-    expect(wrapper.get('[data-test="pay-instructions"]').attributes('data-purpose')).toBe(
-      'Открытая игра 4 октября · Артём К.',
+    expect(wrapper.get('[data-test="pay-instructions"]').attributes('data-title')).toBe(
+      'Открытая игра',
     )
   })
 

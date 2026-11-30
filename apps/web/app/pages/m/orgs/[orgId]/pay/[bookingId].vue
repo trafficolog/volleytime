@@ -2,6 +2,7 @@
 import { formatDay, formatTime } from '@volley-time/shared'
 
 import type { MyBooking } from '~/components/PlayerBookingRow.vue'
+import PlayerPaymentClaim from '~/components/PlayerPaymentClaim.vue'
 import PlayerPaymentInstructions from '~/components/PlayerPaymentInstructions.vue'
 import { seatsLabel } from '~/utils/booking-seats'
 import { eventPricingLabel } from '~/utils/event-pricing-label'
@@ -103,10 +104,15 @@ const seats = computed(() => booking.value?.seats ?? 1)
             <VtChip tone="amber">Ждёт оплаты</VtChip>
             <VtChip v-if="seats > 1">{{ seatsLabel(seats) }}</VtChip>
           </div>
-          <PlayerPaymentInstructions :org-id="orgId" />
+          <PlayerPaymentInstructions
+            :org-id="orgId"
+            :purpose-of="{ title: booking.event.title, startsAt: booking.event.startsAt, tz }"
+          />
         </section>
+        <PlayerPaymentClaim :org-id="orgId" :booking-id="booking.id" :tz="tz" @changed="load" />
         <p class="px-1 text-xs text-vt-mute-2">
-          Организатор подтвердит оплату после получения: статус записи обновится в «Моих записях».
+          Организатор или тренер подтвердит оплату после получения: статус записи обновится в «Моих
+          записях».
         </p>
         <NuxtLink :to="`${base}/bookings`" class="vt-btn vt-btn--ghost vt-btn--full"
           >К моим записям</NuxtLink
