@@ -80,3 +80,30 @@ describe('PlayerPaymentInstructions', () => {
     expect(wrapper.text()).toContain('Уточните у организатора, как оплатить')
   })
 })
+
+describe('PlayerPaymentInstructions · назначение платежа (30.2.2)', () => {
+  it('shows the generated purpose with a copy button next to the transfer requisites', async () => {
+    fetchMock.mockResolvedValueOnce({ methods: [transfer()] })
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const wrapper = mount(PlayerPaymentInstructions, {
+      props: { orgId: 30, purpose: 'Основа 28 мая · Артём К.' },
+    })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Назначение платежа')
+    expect(wrapper.text()).toContain('Основа 28 мая · Артём К.')
+    await wrapper.find('button[aria-label="Скопировать назначение"]').trigger('click')
+    expect(writeText).toHaveBeenCalledWith('Основа 28 мая · Артём К.')
+  })
+
+  it('no purpose line when only cash is enabled or no purpose is given', async () => {
+    fetchMock.mockResolvedValueOnce({ methods: [cash()] })
+    const onlyCash = mount(PlayerPaymentInstructions, { props: { orgId: 30, purpose: 'Игра' } })
+    await flushPromises()
+    expect(onlyCash.text()).not.toContain('Назначение платежа')
+    fetchMock.mockResolvedValueOnce({ methods: [transfer()] })
+    const noPurpose = mount(PlayerPaymentInstructions, { props: { orgId: 30 } })
+    await flushPromises()
+    expect(noPurpose.text()).not.toContain('Назначение платежа')
+  })
+})

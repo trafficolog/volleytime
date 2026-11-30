@@ -143,8 +143,12 @@ async function render() {
           },
           ErrorState: { props: ['message'], template: '<div role="alert">{{ message }}</div>' },
           PlayerPaymentInstructions: {
-            props: ['orgId'],
-            template: '<div data-test="pay-instructions">{{ orgId }}</div>',
+            props: ['orgId', 'purpose'],
+            template: '<div data-test="pay-instructions" :data-purpose="purpose">{{ orgId }}</div>',
+          },
+          PlayerPaymentClaim: {
+            props: ['orgId', 'bookingId'],
+            template: '<div data-test="pay-claim">{{ orgId }}:{{ bookingId }}</div>',
           },
         },
       },
@@ -195,6 +199,7 @@ beforeEach(() => {
     definePageMeta: () => undefined,
     useRoute: () => route,
     useOrgTimezone: () => ({ tz: 'Europe/Minsk' }),
+    useAuth: () => ({ user: ref({ name: 'Артём Кузнецов' }) }),
     useTelegram: () => ({
       confirm: vi.fn(async () => true),
       haptic: vi.fn(),
@@ -702,6 +707,15 @@ describe('pay instructions on a pending booking (21.2.11)', () => {
     expect(wrapper.find('[data-test="pay-instructions"]').text()).toBe('30')
   })
 
+  it('offers «Я оплатил» for the booking and passes the generated purpose (30.2.2)', async () => {
+    data.value.event.myBooking = myBooking({ method: 'transfer' })
+    wrapper = await render()
+    expect(wrapper.get('[data-test="pay-claim"]').text()).toBe('30:5')
+    expect(wrapper.get('[data-test="pay-instructions"]').attributes('data-purpose')).toBe(
+      'Открытая игра 4 октября · Артём К.',
+    )
+  })
+
   it('is hidden for a subscription booking, a confirmed booking and no booking', async () => {
     for (const mine of [
       myBooking({ method: 'subscription' }),
@@ -711,6 +725,7 @@ describe('pay instructions on a pending booking (21.2.11)', () => {
       data.value.event.myBooking = mine
       wrapper = await render()
       expect(wrapper.find('[data-test="pay-instructions"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="pay-claim"]').exists()).toBe(false)
       wrapper.unmount()
     }
     wrapper = undefined

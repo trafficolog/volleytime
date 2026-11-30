@@ -267,3 +267,39 @@ describe('desktop cashbox v3', () => {
     expect(wrapper.text()).toContain('Списано · май 2026')
   })
 })
+
+describe('desktop cashbox source column (30.2.2)', () => {
+  it('has the «Источник» column and shows the source of each entry in Russian', async () => {
+    ledgerEntries = [
+      entry(1, {
+        source: 'confirmation',
+        method: 'transfer',
+        author: { name: 'Иван', telegramUsername: null },
+      }),
+      entry(2, {
+        source: 'at_venue',
+        method: 'cash',
+        author: { name: 'Ольга', telegramUsername: null },
+      }),
+      entry(3, { source: 'system', method: 'online' }),
+      entry(4, { type: 'expense', category: 'rent', method: null, payer: null, source: 'manual' }),
+      entry(5, { type: 'expense', category: 'refund', method: 'cash', source: 'refund' }),
+    ]
+    const wrapper = await render()
+    const head = wrapper.get('.vt-cashbox-journal__head').text()
+    expect(head).toContain('Источник')
+    const rows = wrapper.findAll('.vt-cashbox-journal li')
+    const cell = (i: number) => rows[i]!.get('[data-testid="entry-source"]').text()
+    expect(rows).toHaveLength(5)
+    expect([0, 1, 2, 3, 4].map(cell)).toEqual([
+      'Подтверждение',
+      'На зале',
+      'Система',
+      'Вручную',
+      'Возврат',
+    ])
+    // способ показывается по-русски, как раньше
+    expect(rows[0]!.text()).toContain('Перевод')
+    expect(rows[1]!.text()).toContain('Наличные')
+  })
+})
