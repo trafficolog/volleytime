@@ -75,6 +75,13 @@ export function setSupportEmailSender(sender: EmailSender | null): void {
   emailSender = sender
 }
 
+/**
+ * Письмо с живым одноразовым токеном нельзя отдавать драйверу `console` в production: оно попало бы
+ * в журнал процесса (29.1.2, решение владельца 2026-11-30). Реальный SMTP — отдельная задача.
+ */
+const emailUnsafeInProduction = (): boolean =>
+  process.env.NODE_ENV === 'production' && (process.env.EMAIL_DRIVER ?? 'console') === 'console'
+
 const DAY_MS = 86_400_000
 /** Токен ссылки: 32 случайных байта в base64url. */
 export const SUPPORT_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/
@@ -120,8 +127,13 @@ async function markDelivered(
 }
 
 /** Новая ссылка обращения: прежние неиспользованные отзываются, в БД — только хэш. */
-async function issueLink(db: DbOrTx, ticketId: number, now: Date): Promise<string> {
+async function issueLink(
+  db: DbOrTx,
+  ticketId: number,
+  now: Date,
+): Promise<{ token: string; tokenHash: string }> {
   const token = randomBytes(32).toString('base64url')
+  const tokenHash = hashSupportToken(token)
   await db
     .update(supportTicketLinks)
     .set({ revokedAt: now })
@@ -134,11 +146,11 @@ async function issueLink(db: DbOrTx, ticketId: number, now: Date): Promise<strin
     )
   await db.insert(supportTicketLinks).values({
     ticketId,
-    tokenHash: hashSupportToken(token),
+    tokenHash,
     expiresAt: new Date(now.getTime() + SUPPORT_LINK_TTL_DAYS * DAY_MS),
     createdAt: now,
   })
-  return token
+  return { token, tokenHash }
 }
 
 const EMAIL_HEADLINE: Record<SupportAuthorType, string> = {
@@ -235,6 +247,7 @@ export async function deliverSupportJob(
   const [author] = t.authorUserId
     ? await db
         .select({
+          isActive: users.isActive,
           tg: users.telegramUserId,
           email: users.email,
           blockedAt: users.botBlockedAt,
@@ -242,6 +255,8 @@ export async function deliverSupportJob(
         .from(users)
         .where(eq(users.id, t.authorUserId))
     : []
+  // отключённому автору ничего не доставляется (бот, письмо); «не доставлено» не ставится
+  if (author && !author.isActive) return { status: 'skipped', lastError: 'author_inactive' }
   let blocked = false
   if (author?.tg) {
     template.miniAppUrl = base ? `${base}/m/support/${t.id}` : undefined
@@ -258,16 +273,30 @@ export async function deliverSupportJob(
     }
   }
   const to = author ? author.email : t.authorEmail
+  const reason: SupportUndeliveredReason = blocked ? 'bot_blocked' : 'no_channel'
   if (to && emailSender && base) {
-    const token = await issueLink(db, t.id, now())
-    await emailSender({
-      to,
-      ...renderEmail(type, number, t.topic, replyText, `${base}/support/t/${token}`),
-    })
+    if (emailUnsafeInProduction()) {
+      // письмо не отправляется и не логируется, ссылка не выпускается; причина — в журнале задач
+      await markSupportUndelivered(db, params, reason, now())
+      return { status: 'skipped', lastError: 'email_unavailable_in_production' }
+    }
+    const { token, tokenHash } = await issueLink(db, t.id, now())
+    try {
+      await emailSender({
+        to,
+        ...renderEmail(type, number, t.topic, replyText, `${base}/support/t/${token}`),
+      })
+    } catch (e) {
+      // письмо не ушло: ссылка не должна остаться живой; повтор выпустит новую
+      await db
+        .update(supportTicketLinks)
+        .set({ revokedAt: now() })
+        .where(eq(supportTicketLinks.tokenHash, tokenHash))
+      throw e
+    }
     await markDelivered(db, params, 'emailed')
     return { status: 'done', lastError: null }
   }
-  const reason: SupportUndeliveredReason = blocked ? 'bot_blocked' : 'no_channel'
   await markSupportUndelivered(db, params, reason, now())
   return { status: 'skipped', lastError: reason }
 }

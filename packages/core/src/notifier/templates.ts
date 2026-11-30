@@ -453,7 +453,10 @@ ${esc(p.note)}`
       }
     case 'support_reply': {
       const body = p.replyText ?? ''
-      const text = body.length > SUPPORT_REPLY_MAX ? `${body.slice(0, SUPPORT_REPLY_MAX)}…` : body
+      // по code points: срез по UTF-16 разорвал бы суррогатную пару (эмодзи) на границе
+      const points = Array.from(body)
+      const text =
+        points.length > SUPPORT_REPLY_MAX ? `${points.slice(0, SUPPORT_REPLY_MAX).join('')}…` : body
       return {
         text: `💬 <b>Ответ поддержки</b>\n${ticket}\n\n${esc(text)}`,
         keyboard: supportButtons(true),

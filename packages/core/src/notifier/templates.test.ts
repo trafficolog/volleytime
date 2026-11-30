@@ -316,7 +316,7 @@ describe('support reply template (29.1.2)', () => {
     const m = renderMessage('support_reply', { replyText: body, ticketNumber: 'S-0001' })
     expect(m.text).not.toMatch(lone)
     expect(m.text).toContain(`${'a'.repeat(3499)}😀…`)
-    expect(m.text).not.toContain('b')
+    expect(m.text).not.toContain('bbb')
     const exact = renderMessage('support_reply', { replyText: `${'a'.repeat(3499)}😀` })
     expect(exact.text).toContain('😀')
     expect(exact.text).not.toContain('…')
