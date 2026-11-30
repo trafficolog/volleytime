@@ -1,4 +1,6 @@
 export { paymentService } from './service'
+export { paymentClaimService, type PaymentClaimView, type PaymentClaimState } from './claim'
+export { PaymentClaimInput, PaymentDecisionInput } from './claim'
 export * from './errors'
 export type { PaymentHistoryCursor, PaymentHistoryRow } from './history'
 export { readMySeatPayments } from './player-status'

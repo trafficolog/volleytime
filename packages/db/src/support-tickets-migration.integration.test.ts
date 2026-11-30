@@ -58,7 +58,7 @@ describe('migration 0052 support tickets (integration)', { timeout: 90_000 }, ()
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackSupportTickets(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -110,7 +110,8 @@ describe('migration 0052 support tickets (integration)', { timeout: 90_000 }, ()
       const [u] = await sql<{ id: number }[]>`
         INSERT INTO users (email) VALUES ('st-r@example.com') RETURNING id`
       await ticket(sql, u!.id)
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0052 refused/)
+      // 30.2.2: поверх 0052 лежит 0053 — помощник снимает её первой
+      await expect(rollbackSupportTickets(url)).rejects.toThrow(/rollback 0052 refused/)
       expect(await applied(sql)).toBe(true)
       await sql`DELETE FROM support_tickets`
       expect(await rollbackLastMigration(url)).toBe(TAG)

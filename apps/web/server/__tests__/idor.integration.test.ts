@@ -80,6 +80,18 @@ const ROUTES: OrgRouteTable = {
     body: () => ({}),
   },
   // 20.1.2: места своей записи — self (чужая запись своей группы — 403, проверяется в сервисе)
+  // 30.2.2: «Я оплатил» — своя запись (чужая запись своей группы — 404 в сервисе)
+  'GET /api/organizations/:orgId/bookings/:bookingId/payment-claim': { access: 'member' },
+  'POST /api/organizations/:orgId/bookings/:bookingId/payment-claim': {
+    access: 'member',
+    body: () => ({ method: 'transfer' }),
+  },
+  'DELETE /api/organizations/:orgId/bookings/:bookingId/payment-claim': { access: 'member' },
+  // 30.2.2: тренер события с флагом оплаты тоже вправе — проверяет payment-claim-api.integration.test.ts
+  'POST /api/organizations/:orgId/bookings/:bookingId/payment-confirm': {
+    access: 'manager',
+    body: () => ({ decision: 'confirm' }),
+  },
   'PATCH /api/organizations/:orgId/bookings/:bookingId': {
     access: 'member',
     body: () => ({ seats: 1 }),

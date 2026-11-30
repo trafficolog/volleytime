@@ -175,6 +175,10 @@ const CODE_STATUS: Record<string, number> = {
   'payment.not_found': 404,
   'payment.not_pending': 409,
   'payment.not_succeeded': 409,
+  // «Я оплатил» (30.2.2)
+  'payment.claim_not_found': 409,
+  'booking.not_payable': 422,
+  'booking.payment_not_required': 422,
   // баланс событий (20.2.1)
   'event_balance.insufficient': 409,
   // каталог пакетов баланса событий (22.2.1): неизвестный, скрытый и архивный пакет — один ответ
@@ -224,6 +228,7 @@ const CODE_STATUS: Record<string, number> = {
   'forbidden.moderate': 403,
   'forbidden.exclude': 403,
   'forbidden.coach_event': 403,
+  'forbidden.accept_payment': 403,
   'forbidden.pending_approval': 403,
   'forbidden.not_member': 403,
   'forbidden.root_only': 403,

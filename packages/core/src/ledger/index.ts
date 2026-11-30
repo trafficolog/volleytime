@@ -6,6 +6,7 @@ export {
   type CreateEntryParams,
   type LedgerCategory,
   type LedgerHistoryEntry,
+  type LedgerSource,
 } from './service'
 export {
   buildLedgerCsv,

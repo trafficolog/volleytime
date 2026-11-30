@@ -60,6 +60,15 @@ export const payments = pgTable(
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     refundedAt: timestamp('refunded_at', { withTimezone: true }),
     note: text('note'),
+    // «Я оплатил» (30.2.2, P-20): игрок сообщил об оплате живого pending-платежа и каким способом;
+    // статус платежа не меняется — деньги в кассе только после подтверждения (confirm)
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    claimMethod: paymentMethodEnum('claim_method'),
+    // организатор или тренер с флагом не нашёл оплату: заявление отклонено, платёж остаётся pending
+    claimRejectedAt: timestamp('claim_rejected_at', { withTimezone: true }),
+    claimRejectedByUserId: integer('claim_rejected_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -92,6 +101,14 @@ export const payments = pgTable(
     check(
       'payments_seat_released_status',
       sql`${t.seatReleasedAt} IS NULL OR ${t.status} IN ('succeeded', 'refunded')`,
+    ),
+    // заявление «Я оплатил» (30.2.2): способ задан вместе с моментом, только перевод или наличные
+    // (запись удаляется с SET NULL по booking_id — заявление остаётся историей)
+    check(
+      'payments_claim_chk',
+      sql`(${t.claimedAt} IS NULL) = (${t.claimMethod} IS NULL)
+        AND (${t.claimMethod} IS NULL OR ${t.claimMethod} IN ('cash', 'transfer'))
+        AND (${t.claimRejectedAt} IS NULL OR ${t.claimedAt} IS NOT NULL)`,
     ),
   ],
 )

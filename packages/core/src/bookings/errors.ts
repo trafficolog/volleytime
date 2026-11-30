@@ -98,6 +98,18 @@ export class WaitlistOfferExpiredError extends BookingError {
     super('waitlist_offer.expired', 'Waitlist offer has expired')
   }
 }
+/** «Я оплатил» (30.2.2): запись отменена, в очереди или её событие отменено — платить нечего. */
+export class BookingNotPayableError extends BookingError {
+  constructor(reason: string) {
+    super('booking.not_payable', `Booking is not payable: ${reason}`)
+  }
+}
+/** «Я оплатил» (30.2.2): у записи нет денег к оплате — абонемент, бесплатно, split до расчёта. */
+export class BookingPaymentNotRequiredError extends BookingError {
+  constructor() {
+    super('booking.payment_not_required', 'Booking has nothing to pay')
+  }
+}
 /** Окно отметки посещаемости (30.2.1): после +24 ч от начала — только владелец и организатор. */
 export class AttendanceWindowClosedError extends BookingError {
   constructor() {

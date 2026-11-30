@@ -81,6 +81,11 @@ export const AUDIT_ACTIONS = {
   BOOKING_PROMOTED: 'booking.promoted',
   BOOKING_SEATS_CHANGED: 'booking.seats_changed',
   BOOKING_ATTENDANCE_MARKED: 'booking.attendance_marked',
+  // «Я оплатил» (30.2.2): заявление игрока, снятие, подтверждение и отказ
+  PAYMENT_CLAIMED: 'payment.claimed',
+  PAYMENT_CLAIM_WITHDRAWN: 'payment.claim_withdrawn',
+  PAYMENT_CLAIM_CONFIRMED: 'payment.claim_confirmed',
+  PAYMENT_CLAIM_REJECTED: 'payment.claim_rejected',
   /** Событие посещаемости (30.2.1): читают уведомления P-09 и гипотезы. */
   ATTENDANCE_SAVED: 'attendance.saved',
   SUBSCRIPTION_PURCHASED: 'subscription.purchased',

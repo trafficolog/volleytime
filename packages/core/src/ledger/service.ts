@@ -317,6 +317,23 @@ export const ledgerService = {
   },
 }
 
+/**
+ * Источник операции кассы (30.2.2, колонка «Источник» W-07): `manual` — ручной ввод; `refund` —
+ * возврат платежа; оплата — `at_venue` (наличные на игре) или `confirmation` (подтверждён перевод).
+ * Выводится из платежа, отдельного столбца нет: способ — из заявления игрока, иначе из платежа.
+ */
+export type LedgerSource = 'manual' | 'refund' | 'at_venue' | 'confirmation'
+
+function ledgerSource(r: {
+  paymentId: number | null
+  category: LedgerCategory
+  method: string | null
+}): LedgerSource {
+  if (r.paymentId === null) return 'manual'
+  if (r.category === 'refund') return 'refund'
+  return r.method === 'cash' ? 'at_venue' : 'confirmation'
+}
+
 async function listHistoryRows(
   ctx: ServiceContext,
   orgId: number,
@@ -346,9 +363,11 @@ async function listHistoryRows(
       currency: ledgerEntries.currency,
       description: ledgerEntries.description,
       // способ ручной записи (21.2.19); у записей платежей — способ платежа, как раньше
+      // у подтверждённого заявления «Я оплатил» (30.2.2) — способ, который назвал игрок
       method: sql<
         'cash' | 'transfer' | 'online' | null
-      >`COALESCE(${ledgerEntries.method}, ${payments.method})`,
+      >`COALESCE(${ledgerEntries.method}, ${payments.claimMethod}, ${payments.method})`,
+      paymentId: ledgerEntries.paymentId,
       occurredAt: ledgerEntries.occurredAt,
       createdAt: ledgerEntries.createdAt,
       eventId: events.id,
@@ -377,6 +396,7 @@ async function listHistoryRows(
     currency: r.currency,
     description: r.description,
     method: r.method,
+    source: ledgerSource(r),
     occurredAt: r.occurredAt,
     createdAt: r.createdAt,
     event: r.eventId ? { id: r.eventId, title: r.eventTitle!, startsAt: r.eventStartsAt! } : null,
