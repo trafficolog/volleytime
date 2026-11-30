@@ -146,15 +146,20 @@ function requireOwnBooking(ctx: ServiceContext, booking: Booking): void {
   if (booking.userId !== ctx.userId) throw new BookingNotFoundError(booking.id)
 }
 
-async function memberOf(ctx: ServiceContext, orgId: number) {
-  if (ctx.member && ctx.member.organizationId === orgId) return ctx.member
-  const member = await getDb(ctx).query.organizationMembers.findFirst({
+async function freshMemberOf(db: Db, orgId: number, userId: number) {
+  const member = await db.query.organizationMembers.findFirst({
     where: and(
       eq(organizationMembers.organizationId, orgId),
-      eq(organizationMembers.userId, ctx.userId),
+      eq(organizationMembers.userId, userId),
     ),
   })
   return member ?? null
+}
+
+/** Участник из контекста запроса (режим «Играю» учтён), иначе — из базы. */
+async function memberOf(ctx: ServiceContext, orgId: number) {
+  if (ctx.member && ctx.member.organizationId === orgId) return ctx.member
+  return freshMemberOf(getDb(ctx), orgId, ctx.userId)
 }
 
 const ids = (rows: Payment[]) => rows.map((p) => p.id)
@@ -261,9 +266,11 @@ export const paymentClaimService = {
     const { decision } = PaymentDecisionInput.parse(input)
     return inTransaction(ctx, async (txCtx) => {
       const db = getDb(txCtx)
-      const { booking, pending } = await lockPayable(db, orgId, bookingId, async (_b, event) =>
-        requireCanAcceptEventPayment(await memberOf(ctx, orgId), event),
+      const { booking, event, pending } = await lockPayable(db, orgId, bookingId, async (_b, ev) =>
+        requireCanAcceptEventPayment(await memberOf(ctx, orgId), ev),
       )
+      // право перепроверяется под блокировкой: флаг и назначение тренера могли смениться, пока ждали
+      requireCanAcceptEventPayment(await freshMemberOf(db, orgId, ctx.userId), event)
       const claimed = pending.filter((p) => p.claimedAt !== null && p.claimRejectedAt === null)
       if (decision === 'confirm') {
         // существующая операция над записью: доход кассы, статус записи и уведомление в этой tx
