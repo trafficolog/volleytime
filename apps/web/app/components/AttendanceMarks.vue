@@ -480,8 +480,7 @@ async function save() {
   /* низ панели = верх плавающего дока (его отступ снизу 14px + safe-area): подложка до дока */
   bottom: calc(var(--player-dock-height, 58px) + 14px + var(--vt-safe-bottom, 0px));
   z-index: 5;
-  margin-inline: -16px;
-  padding: 12px 16px 10px;
+  padding: 12px 0 10px;
   background: var(--vt-paper);
   border-top: 1px solid var(--vt-stroke);
 }
