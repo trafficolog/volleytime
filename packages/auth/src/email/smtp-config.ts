@@ -130,7 +130,7 @@ export function checkEmailConfig(env: Env = process.env): EmailConfigCheck {
     case 'console':
       if (production) {
         warnings.push(
-          'EMAIL_DRIVER=console in production: login codes are written to the log, use EMAIL_DRIVER=smtp',
+          'EMAIL_DRIVER=console in production: emails are not sent (login codes are not delivered), use EMAIL_DRIVER=smtp',
         )
       }
       break
