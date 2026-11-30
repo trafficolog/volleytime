@@ -425,8 +425,8 @@ describe('support delivery (29.1.2, PostgreSQL)', { timeout: 60_000 }, () => {
       }
       afterEach(restore)
 
-      it.each([['console'], [undefined]])(
-        'EMAIL_DRIVER=%s in production: no letter, no live link, «не доставлено»',
+      it.each([['console'], [' console '], ['   '], [undefined]])(
+        'EMAIL_DRIVER=%j in production: no letter, no live link, «не доставлено»',
         async (driver) => {
           ;(process.env as Record<string, string | undefined>).NODE_ENV = 'production'
           if (driver === undefined) delete process.env.EMAIL_DRIVER

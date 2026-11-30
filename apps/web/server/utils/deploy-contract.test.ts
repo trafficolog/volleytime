@@ -501,6 +501,54 @@ describe('production env deployment contract', () => {
     }
   })
 
+  it('renders own-domain SMTP settings (29.1.4) and rejects an incomplete or unsafe set without printing values', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'volleytime-prod-smtp-'))
+    dirs.push(dir)
+    const smtp = {
+      EMAIL_DRIVER: 'smtp',
+      SMTP_HOST: 'mail.example.test',
+      SMTP_PORT: '465',
+      SMTP_TLS: 'implicit',
+      SMTP_USER: 'no-reply@example.test',
+      SMTP_PASSWORD: 'smtp-secret-value',
+      SMTP_FROM_ADDRESS: 'no-reply@example.test',
+    }
+    const run = (extra: Record<string, string | undefined>, name: string) => {
+      const output = join(dir, name)
+      const env: Record<string, string | undefined> = { ...process.env, ...requiredEnv, ...extra }
+      for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key]
+      return {
+        output,
+        result: spawnSync(process.execPath, [rendererPath, output], { env, encoding: 'utf8' }),
+      }
+    }
+
+    const ok = run(smtp, '.env.ok')
+    expect(ok.result.status, ok.result.stderr).toBe(0)
+    const rendered = readFileSync(ok.output, 'utf8')
+    expect(rendered).toContain('EMAIL_DRIVER="smtp"')
+    expect(rendered).toContain('SMTP_PASSWORD="smtp-secret-value"')
+    expect(ok.result.stdout + ok.result.stderr).not.toContain('smtp-secret-value')
+
+    const incomplete = run({ ...smtp, SMTP_HOST: '' }, '.env.incomplete')
+    expect(incomplete.result.status).not.toBe(0)
+    expect(incomplete.result.stderr).toContain('SMTP_HOST')
+    expect(incomplete.result.stderr).not.toContain('smtp-secret-value')
+    expect(existsSync(incomplete.output)).toBe(false)
+
+    const dollar = run({ ...smtp, SMTP_PASSWORD: 'pa$word' }, '.env.dollar')
+    expect(dollar.result.status).not.toBe(0)
+    expect(dollar.result.stderr).toContain('SMTP_PASSWORD')
+
+    const unknown = run({ EMAIL_DRIVER: 'unisender' }, '.env.unknown')
+    expect(unknown.result.status).not.toBe(0)
+    expect(unknown.result.stderr).toContain('EMAIL_DRIVER')
+
+    const workflow = readFileSync(workflowPath, 'utf8')
+    expect(workflow).toContain('SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}')
+    expect(workflow).toContain('EMAIL_DRIVER: ${{ vars.EMAIL_DRIVER }}')
+  })
+
   it('fails before writing when a required production value is missing', () => {
     const dir = mkdtempSync(join(tmpdir(), 'volleytime-prod-env-'))
     dirs.push(dir)

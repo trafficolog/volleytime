@@ -1,5 +1,14 @@
 export { auth, type Auth } from './config'
-export { getEmailDriver, type EmailDriver, type EmailMessage } from './email'
+export {
+  checkEmailConfig,
+  EmailConfigError,
+  EmailDeliveryError,
+  getEmailDriver,
+  isSmtpConfigured,
+  type EmailDeliveryErrorCode,
+  type EmailDriver,
+  type EmailMessage,
+} from './email'
 export {
   validateInitData,
   TelegramAuthError,
