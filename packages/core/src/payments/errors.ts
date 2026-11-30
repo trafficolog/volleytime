@@ -16,6 +16,12 @@ export class PaymentNotPendingError extends PaymentError {
     super('payment.not_pending', 'Payment is not pending')
   }
 }
+/** Нет заявления «Я оплатил», которое можно отклонить (30.2.2). */
+export class PaymentClaimNotFoundError extends PaymentError {
+  constructor() {
+    super('payment.claim_not_found', 'No pending payment claim to reject')
+  }
+}
 export class PaymentNotSucceededError extends PaymentError {
   constructor() {
     super('payment.not_succeeded', 'Payment is not succeeded (cannot refund)')

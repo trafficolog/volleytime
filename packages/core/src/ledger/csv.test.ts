@@ -34,6 +34,7 @@ describe('ledger csv', () => {
       event: null,
       author: null,
       payer: null,
+      source: 'manual' as const,
     }
     const csv = buildLedgerCsv(
       [
@@ -58,6 +59,7 @@ describe('ledger csv', () => {
           id: 1,
           type: 'income',
           category: 'contribution',
+          source: 'manual',
           amount: 1500,
           currency: 'BYN',
           description: '=HYPERLINK("x")',

@@ -209,7 +209,11 @@ describe('payment claim (integration, 30.2.2)', { timeout: 60_000 }, () => {
   it('cash confirmed without a claim is «на зале»; manual entries are «вручную»', async () => {
     const b = await book(playerId, eventId, { method: 'cash' })
     await paymentClaimService.decide(as(ownerId), orgId, b.id, { decision: 'confirm' })
-    await ledgerService.addExpense(as(ownerId), orgId, { category: 'rent', amount: 4200 })
+    await ledgerService.addExpense(as(ownerId), orgId, {
+      category: 'rent',
+      amount: 4200,
+      description: 'Аренда',
+    })
     const rows = await ledgerService.listHistory(as(ownerId), orgId)
     expect(rows.map((r) => r.source).sort()).toEqual(['at_venue', 'manual'])
   })
@@ -243,22 +247,22 @@ describe('payment claim (integration, 30.2.2)', { timeout: 60_000 }, () => {
     expect(total(paid)).toBe(3 * 1500)
   })
 
-  it('confirm vs reject concurrently: one wins, never both', async () => {
-    const b = await book(playerId)
-    await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
-    const results = await Promise.allSettled([
-      paymentClaimService.decide(as(ownerId), orgId, b.id, { decision: 'confirm' }),
-      paymentClaimService.decide(as(organizerId), orgId, b.id, { decision: 'reject' }),
-    ])
-    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-    const [p] = await livePayments(b.id)
-    if (p!.status === 'succeeded') {
-      expect(p!.claimRejectedAt).toBeNull()
+  it('confirm vs reject concurrently: serialized, one income, a late reject is 409', async () => {
+    for (let run = 0; run < 3; run++) {
+      const ev = await mkEvent()
+      const b = await book(playerId, ev.id)
+      await paymentClaimService.claim(as(playerId), orgId, b.id, { method: 'transfer' })
+      const [confirm, reject] = await Promise.allSettled([
+        paymentClaimService.decide(as(ownerId), orgId, b.id, { decision: 'confirm' }),
+        paymentClaimService.decide(as(organizerId), orgId, b.id, { decision: 'reject' }),
+      ])
+      // подтверждение не требует заявления: после отказа оно всё равно проходит (наличные на игре)
+      expect(confirm!.status).toBe('fulfilled')
+      if (reject!.status === 'rejected')
+        expect(reject.reason).toMatchObject({ code: 'payment.not_pending' })
+      const [p] = await livePayments(b.id)
+      expect(p!.status).toBe('succeeded')
       expect(await incomesOf([p!.id])).toHaveLength(1)
-    } else {
-      expect(p!.status).toBe('pending')
-      expect(p!.claimRejectedAt).not.toBeNull()
-      expect(await incomesOf([p!.id])).toHaveLength(0)
     }
   })
 

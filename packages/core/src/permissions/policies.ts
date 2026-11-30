@@ -76,6 +76,19 @@ export function canSeeEventPayments(
   return canCoachEvent(member, event) && member!.canAcceptPayment
 }
 
+/**
+ * Подтвердить или отклонить оплату записи (30.2.2, P-20): владелец и организатор; тренер — с флагом
+ * `canAcceptPayment` и только своих событий. Тот же предикат, что у видимости денег события.
+ */
+export function requireCanAcceptEventPayment(
+  member: OrganizationMember | null,
+  event: CoachedEvent,
+): void {
+  if (!canSeeEventPayments(member, event)) {
+    throw new ForbiddenError('forbidden.accept_payment', 'Требуются права принимать оплату события')
+  }
+}
+
 /** Флаг «Принимает оплату» у тренера выдают владелец и организатор. */
 export function canAssignAcceptPayment(member: OrganizationMember | null): boolean {
   return canManageMembers(member)
