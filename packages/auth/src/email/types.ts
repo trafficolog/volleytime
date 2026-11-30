@@ -27,7 +27,11 @@ export class EmailDeliveryError extends Error {
     code: EmailDeliveryErrorCode,
     options: { responseCode?: number; retryable: boolean },
   ) {
-    super(`Email delivery failed (${code})`)
+    super(
+      options.responseCode === undefined
+        ? `Email delivery failed (${code})`
+        : `Email delivery failed (${code}, SMTP ${options.responseCode})`,
+    )
     this.name = 'EmailDeliveryError'
     this.code = code
     this.retryable = options.retryable

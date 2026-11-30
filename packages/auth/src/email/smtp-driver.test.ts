@@ -175,6 +175,60 @@ describe('smtp driver: typed errors', () => {
   })
 })
 
+describe('smtp driver: error text is generic', () => {
+  const URL_IN_MAIL = 'https://volleytime.example/login?token=tok-abc123'
+  const SUBJECT = 'Subject-token-777'
+
+  it('contains no body, subject, URL or server reply for any failure kind', async () => {
+    const mail = {
+      to: 'player@example.test',
+      subject: SUBJECT,
+      text: `Open ${URL_IN_MAIL} body-marker-999`,
+      html: `<a href="${URL_IN_MAIL}">link</a>`,
+    }
+    const collected: Error[] = []
+    const attempt = async (driver: ReturnType<typeof createSmtpEmailDriver>) => {
+      try {
+        await driver.send(mail)
+      } catch (e) {
+        collected.push(e as Error)
+      }
+    }
+
+    const rejecting = await startTestSmtpServer({
+      rejectRcpt: { code: 550, message: `5.1.1 echo ${URL_IN_MAIL} ${SUBJECT}` },
+    })
+    await attempt(createSmtpEmailDriver(baseConfig(rejecting.port)))
+    await rejecting.close()
+
+    const authServer = await startTestSmtpServer({ auth: { user: 'u', password: 'right' } })
+    await attempt(
+      createSmtpEmailDriver(baseConfig(authServer.port, { user: 'u', password: 'bad' })),
+    )
+    await authServer.close()
+
+    const closed = await startTestSmtpServer()
+    const { port } = closed
+    await closed.close()
+    await attempt(createSmtpEmailDriver(baseConfig(port)))
+
+    expect(collected).toHaveLength(3)
+    expect(collected.map((e) => e.message)).toContain('Email delivery failed (rejected, SMTP 550)')
+    const text = collected
+      .map((e) => [e.message, String(e.stack), JSON.stringify(e), String(e.cause)].join(' | '))
+      .join(' | ')
+    for (const secret of [
+      URL_IN_MAIL,
+      'tok-abc123',
+      SUBJECT,
+      'body-marker-999',
+      'player@example.test',
+    ]) {
+      expect(text).not.toContain(secret)
+    }
+  })
+})
+
 describe('smtp driver: secrets stay out of logs and errors', () => {
   const spies: ReturnType<typeof vi.spyOn>[] = []
   const levels = ['log', 'info', 'warn', 'error', 'debug'] as const
