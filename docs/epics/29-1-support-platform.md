@@ -30,6 +30,7 @@ depends_on: ['30.1.1']
 | [29.1.1](../tasks/29-1-1-support-tickets.md)     | Обращения: модель, статусы и сроки | P-22     | XL     | `claude-opus-5-5`   | `claude-opus-5-5`   |
 | [29.1.2](../tasks/29-1-2-support-delivery.md)    | Ответы поддержки в бот и на email  | P-23     | M      | `claude-sonnet-5-5` | `claude-sonnet-5-5` |
 | [29.1.3](../tasks/29-1-3-support-attachments.md) | Вложения и контекст обращения      | P-24     | M      | `claude-sonnet-5-5` | `claude-opus-5-5`   |
+| [29.1.4](../tasks/29-1-4-smtp-email-driver.md)   | Почта через SMTP своего домена     | —        | M      | `claude-sonnet-5-5` | `claude-opus-5-5`   |
 
 ## Не делать
 
