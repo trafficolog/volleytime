@@ -42,3 +42,10 @@ export class SupportAssigneeInvalidError extends SupportError {
     super('support.assignee_invalid', 'Исполнитель должен быть в команде поддержки')
   }
 }
+
+/** Ссылка из письма неизвестна, истекла, использована или отозвана — один и тот же 404 (29.1.2). */
+export class SupportLinkInvalidError extends SupportError {
+  constructor() {
+    super('support.link_invalid', 'Ссылка недействительна')
+  }
+}

@@ -21,6 +21,12 @@ import { quietHoursEnd } from '../notifier/quiet-hours'
 import { notifierService } from '../notifier/service'
 import type { NotificationType, TemplateParams } from '../notifier/templates'
 import { isPlayerFeatureOffForNotification } from '../player-features/service'
+import {
+  deliverSupportJob,
+  isSupportNotification,
+  supportJobFailed,
+  type SupportJobParams,
+} from '../support/delivery'
 
 /**
  * Проверка актуальности перед отправкой: состояние могло измениться между постановкой задачи и
@@ -340,6 +346,24 @@ async function deliveryGate(db: DbOrTx, job: ClaimedJob, now: Date): Promise<Gat
   return { action: 'send', wasBlocked }
 }
 
+/** Конец тихих часов получателя, если задача попала в них (поддержка, 29.1.2); иначе `null`. */
+async function quietHoursDeferral(db: DbOrTx, job: ClaimedJob, now: Date): Promise<Date | null> {
+  const [user] = await db
+    .select({ start: users.quietHoursStart, end: users.quietHoursEnd })
+    .from(users)
+    .where(eq(users.id, job.payload.userId))
+  if (!user) return null
+  let timeZone = DEFAULT_TIMEZONE
+  if (job.organizationId !== null) {
+    const [org] = await db
+      .select({ tz: organizations.defaultTimezone })
+      .from(organizations)
+      .where(eq(organizations.id, job.organizationId))
+    if (org) timeZone = org.tz
+  }
+  return quietHoursEnd(now, user, timeZone)
+}
+
 /** Отложить задачу без расхода попытки (тихие часы, лимит Bot API). */
 async function defer(db: DbOrTx, job: ClaimedJob, until: Date): Promise<void> {
   await finish(db, job, { status: 'pending', runAt: until, attempts: job.attempts - 1 })
@@ -430,6 +454,35 @@ export async function processDueJobs(
             await noteDelivery(db, job, { deliveryStatus: 'skipped', lastError: reason })
           summary[counter]++
         }
+        // поддержка (29.1.2): свой канал (бот → письмо → «не доставлено»). Критичен только ответ
+        // поддержки автору (решение владельца 2026-11-30); остальное — после тихих часов получателя
+        if (isSupportNotification(job.kind)) {
+          if (!isCriticalNotification(job.kind as NotificationType)) {
+            const until = await quietHoursDeferral(db, job, clock())
+            if (until) {
+              await defer(db, job, until)
+              summary.deferred++
+              continue
+            }
+          }
+          const out = await deliverSupportJob(
+            db,
+            job.kind,
+            userId,
+            params as SupportJobParams,
+            clock,
+          )
+          await finish(db, job, {
+            status: out.status,
+            completedAt: clock(),
+            lastError: out.lastError,
+          })
+          if (out.status === 'done') {
+            summary.sent++
+            if (paceMs > 0) await new Promise((r) => setTimeout(r, paceMs))
+          } else summary.skipped++
+          continue
+        }
         if (!(await isActual(db, check, clock()))) {
           await skip('stale')
           continue
@@ -505,6 +558,8 @@ export async function processDueJobs(
             deliveryStatus: terminal ? 'failed' : 'pending',
             lastError: message,
           })
+        if (terminal && isSupportNotification(job.kind))
+          await supportJobFailed(db, job.kind, job.payload.params as SupportJobParams, at)
         if (terminal) {
           summary.failed++
           console.error('[scheduler] notification failed permanently', { jobId: job.id })

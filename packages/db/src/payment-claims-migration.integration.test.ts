@@ -72,7 +72,8 @@ describe('migration 0053 payment claims (integration)', { timeout: 90_000 }, () 
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      // 29.1.2: поверх 0053 лежит 0054 — помощник снимает её первой
+      expect(await rollbackPaymentClaims(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
     } finally {
       await sql.end()
@@ -116,10 +117,10 @@ describe('migration 0053 payment claims (integration)', { timeout: 90_000 }, () 
       const f = await paymentFixture(sql, 'pc-r')
       await sql`UPDATE payments SET claimed_at = now(), claim_method = 'transfer',
         claim_rejected_at = now(), claim_rejected_by_user_id = ${f.userId} WHERE id = ${f.paymentId}`
-      await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0053 refused/)
+      await expect(rollbackPaymentClaims(url)).rejects.toThrow(/rollback 0053 refused/)
       expect(await applied(sql)).toBe(true)
       await sql`UPDATE payments SET claimed_at = NULL, claim_method = NULL, claim_rejected_at = NULL`
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackPaymentClaims(url)).toBe(TAG)
       expect(await applied(sql)).toBe(false)
       const [p] = await sql<
         { status: string }[]

@@ -60,6 +60,7 @@ const CODE_STATUS: Record<string, number> = {
   'support.ticket_solved': 409,
   'support.organization_unavailable': 403,
   'support.assignee_invalid': 422,
+  'support.link_invalid': 404,
   // команда платформы (29.3.1, R-15)
   'platform.staff_not_found': 404,
   'platform.staff_exists': 409,

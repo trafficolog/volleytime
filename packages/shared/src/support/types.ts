@@ -27,6 +27,16 @@ export const SUPPORT_REOPEN_DAYS = 7
 export const SUPPORT_AUTOCLOSE_DAYS = 3
 export const SUPPORT_AUTOCLOSE_WARN_DAYS = 2
 
+/**
+ * Причина «не доставлено» (29.1.2, R-12): нет ни Telegram, ни email; бот заблокирован, email нет;
+ * исчерпаны повторы доставки.
+ */
+export const SUPPORT_UNDELIVERED_REASONS = ['no_channel', 'bot_blocked', 'failed'] as const
+export type SupportUndeliveredReason = (typeof SUPPORT_UNDELIVERED_REASONS)[number]
+
+/** Ссылка на переписку из письма действует 30 дней (29.1.2). */
+export const SUPPORT_LINK_TTL_DAYS = 30
+
 export interface SupportMessageView {
   id: number
   kind: SupportMessageKind
@@ -75,6 +85,8 @@ export interface PlatformSupportTicketRow extends Omit<SupportTicketView, 'mine'
   dueState: SupportDueState
   autocloseWarnedAt: string | null
   lastMessageAt: string
+  /** «Не доставлено» (29.1.2): последнее уведомление автору не дошло; `null` — доставлено. */
+  undelivered: { at: string; reason: SupportUndeliveredReason } | null
 }
 
 export interface PlatformSupportTicketList {

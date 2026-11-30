@@ -9,7 +9,7 @@ defineRouteMeta({
     description:
       '29.1.1 (P-22, R-12): Owner, Admin, Support. status: open (по умолчанию, всё кроме solved), ' +
       'all или конкретный статус; assignee: me, none или id; q — номер (S-0042 или 42) или тема, ' +
-      'по контактам не ищет. dueState: ok, near (≤ 1 рабочего часа), overdue, met, missed. ' +
+      'по контактам не ищет. undelivered=1 — только «не доставлено» (29.1.2). dueState: ok, near (≤ 1 рабочего часа), overdue, met, missed. ' +
       'До 200 записей, сначала ближайший срок.',
     parameters: [
       {
@@ -23,6 +23,8 @@ defineRouteMeta({
       },
       { in: 'query', name: 'assignee', schema: { type: 'string' } },
       { in: 'query', name: 'q', schema: { type: 'string' } },
+      // 29.1.2: только «не доставлено» (undelivered: { at, reason } у строки)
+      { in: 'query', name: 'undelivered', schema: { type: 'string', enum: ['1', 'true'] } },
     ],
     responses: {
       200: { description: 'PlatformSupportTicketList: { items }' },

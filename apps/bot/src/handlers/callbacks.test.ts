@@ -17,6 +17,7 @@ import {
   OFFER_EXPIRED,
   registerCallbackHandler,
   resetCallbackLimiter,
+  SUPPORT_SOLVED,
 } from './callbacks'
 
 vi.mock('../web-client', () => ({ callWeb: vi.fn(), markUserReachable: vi.fn() }))
@@ -37,7 +38,7 @@ const rowsOf = (call: { payload: Record<string, unknown> }) =>
 
 describe('callback_data validation', () => {
   it('accepts only known actions with numeric id and fits the 64-byte limit', () => {
-    for (const ok of ['cx:5', 'cy:12', 'cn:1', 'oa:2147483647', 'rs:5'])
+    for (const ok of ['cx:5', 'cy:12', 'cn:1', 'oa:2147483647', 'rs:5', 'ss:9'])
       expect(CALLBACK_RE.test(ok)).toBe(true)
     for (const bad of ['cx:', 'cx:-1', 'cx:5;drop', 'zz:5', 'cx:5 ', 'CX:5', 'cx:12345678901'])
       expect(CALLBACK_RE.test(bad)).toBe(false)
@@ -302,5 +303,42 @@ describe('«Кто уже играет» (21.4.9)', () => {
     await bot.handleUpdate(callbackUpdate('rs:5', { chatId: -100500, chatType: 'supergroup' }))
     expect(web).not.toHaveBeenCalled()
     expect(of(calls, 'editMessageText')).toHaveLength(0)
+  })
+})
+
+describe('«Вопрос решён» (29.1.2)', () => {
+  const supportMsg = {
+    text: 'Ответ поддержки · S-0009\n\nПроверили',
+    rows: [
+      [{ text: 'Ответить', web_app: { url: 'https://vt.test/m/support/9' } }],
+      [{ text: 'Вопрос решён', callback_data: 'ss:9' }],
+    ],
+  }
+  beforeEach(() => {
+    web.mockReset()
+    resetCallbackLimiter()
+  })
+
+  it('solves the ticket by the clicker telegram id and drops the button, keeps «Ответить»', async () => {
+    web.mockResolvedValue({ result: 'solved' })
+    const { bot, calls } = setup()
+    await bot.handleUpdate(callbackUpdate('ss:9', supportMsg))
+    expect(web).toHaveBeenCalledWith('support-solve', {
+      method: 'POST',
+      body: { telegramId: '42', ticketId: 9 },
+    })
+    const edit = of(calls, 'editMessageText')[0]!
+    expect(edit.payload.text).toBe(`${supportMsg.text}\n\n${SUPPORT_SOLVED}`)
+    expect(rowsOf(edit)).toHaveLength(1)
+    expect(rowsOf(edit)[0]![0]).toMatchObject({ text: 'Ответить' })
+  })
+
+  it('a foreign ticket or unavailable web: toast only, message untouched', async () => {
+    web.mockResolvedValueOnce({ result: 'not_found' }).mockResolvedValueOnce(null)
+    const { bot, calls } = setup()
+    await bot.handleUpdate(callbackUpdate('ss:9', supportMsg))
+    await bot.handleUpdate(callbackUpdate('ss:9', supportMsg))
+    expect(of(calls, 'editMessageText')).toEqual([])
+    expect(of(calls, 'answerCallbackQuery')).toHaveLength(2)
   })
 })

@@ -1,10 +1,17 @@
-import { organizationService } from '@volley-time/core'
+import {
+  organizationService,
+  processDueJobs,
+  setNotifierTransport,
+  setSupportEmailSender,
+} from '@volley-time/core'
 import {
   asc,
   auditLog,
   closeDb,
   db,
+  eq,
   organizationMembers,
+  scheduledJobs,
   supportTicketMessages,
   supportTickets,
   users,
@@ -29,6 +36,9 @@ const USER_ROUTES = [
   'POST /api/support/tickets/:id/messages',
   'POST /api/support/tickets/:id/solve',
 ]
+
+/** 29.1.2 (P-23): переписка по ссылке из письма — без сессии, по одноразовому токену. */
+const LINK_ROUTES = ['GET /api/support/t/:token']
 
 describe('support tickets API (29.1.1)', () => {
   let request: Awaited<ReturnType<typeof createTestApi>>
@@ -103,7 +113,7 @@ describe('support tickets API (29.1.1)', () => {
       .filter(({ route }) => route.startsWith('/api/support/') || route === '/api/support')
       .map(({ method, route }) => `${method.toUpperCase()} ${route}`)
       .sort()
-    expect([...USER_ROUTES].sort()).toEqual(actual)
+    expect([...USER_ROUTES, ...LINK_ROUTES].sort()).toEqual(actual)
   })
 
   it.each(USER_ROUTES)('%s: anonymous gets 401', async (key) => {
@@ -207,5 +217,63 @@ describe('support tickets API (29.1.1)', () => {
     })
     expect(reply.status).toBe(409)
     expect(codeOf(reply.body)).toBe('support.ticket_solved')
+  })
+
+  it('queue exposes «не доставлено» and filters by it (29.1.2)', async () => {
+    const res = await request('GET', '/api/platform/support/tickets?status=all&undelivered=1', {
+      user: support,
+    })
+    expect(res.status, res.text).toBe(200)
+    expect((res.body as { items: unknown[] }).items).toEqual([])
+    const all = await request('GET', '/api/platform/support/tickets?status=all', { user: support })
+    expect((all.body as { items: { undelivered: unknown }[] }).items[0]!.undelivered).toBeNull()
+  })
+
+  it('GET /api/support/t/:token opens the ticket once without a session; bad tokens are 404', async () => {
+    const emails: { text: string }[] = []
+    setNotifierTransport({
+      async send() {
+        throw new Error('bot down')
+      },
+    })
+    setSupportEmailSender(async (m) => {
+      emails.push(m)
+    })
+    const webUrl = process.env.NUXT_PUBLIC_WEB_URL
+    process.env.NUXT_PUBLIC_WEB_URL = 'https://vt.test'
+    try {
+      await db.delete(scheduledJobs)
+      await db.update(users).set({ telegramUserId: null }).where(eq(users.id, stranger))
+      const created = await request('POST', '/api/support/tickets', {
+        user: stranger,
+        body: { topic: 'Письмо', body: 'Без Telegram', channel: 'cabinet' },
+      })
+      expect(created.status, created.text).toBe(200)
+      const id = (created.body as { id: number }).id
+      await processDueJobs({ paceMs: 0 })
+      const token = /\/support\/t\/([A-Za-z0-9_-]{43})/.exec(emails.at(-1)!.text)![1]!
+      const before = await snapshot()
+      for (const bad of [
+        'A'.repeat(43),
+        'x',
+        `${token.slice(0, 42)}${token.endsWith('A') ? 'B' : 'A'}`,
+      ]) {
+        const res = await request('GET', `/api/support/t/${bad}`)
+        expect(res.status, bad).toBe(404)
+        expect(codeOf(res.body)).toBe('support.link_invalid')
+      }
+      expect(await snapshot()).toBe(before)
+      const ok = await request('GET', `/api/support/t/${token}`)
+      expect(ok.status, ok.text).toBe(200)
+      expect(ok.body).toMatchObject({ id, mine: false, canReopen: false })
+      const again = await request('GET', `/api/support/t/${token}`)
+      expect(again.status).toBe(404)
+      expect(codeOf(again.body)).toBe('support.link_invalid')
+    } finally {
+      if (webUrl === undefined) delete process.env.NUXT_PUBLIC_WEB_URL
+      else process.env.NUXT_PUBLIC_WEB_URL = webUrl
+      setSupportEmailSender(null)
+      await db.delete(scheduledJobs)
+    }
   })
 })

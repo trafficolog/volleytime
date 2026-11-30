@@ -39,6 +39,9 @@ const CRITICAL: ReadonlySet<NotificationType> = new Set<NotificationType>([
   'payment_confirmed',
   'payment_rejected',
   'event_cancelled',
+  // ответ поддержки пользователю (29.1.2, решение владельца 2026-11-30); прочие уведомления поддержки
+  // идут обычным путём с тихими часами
+  'support_reply',
 ])
 
 export const isCriticalNotification = (type: NotificationType): boolean => CRITICAL.has(type)

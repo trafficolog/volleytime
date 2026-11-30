@@ -34,12 +34,23 @@ export type NotificationType =
   | 'group_page_hidden'
   | 'group_page_noindex'
   | 'group_page_restored'
+  // поддержка (29.1.2, P-23): автору обращения — бот или письмо, команде поддержки — бот; без ленты
+  | 'support_ticket_received'
+  | 'support_reply'
+  | 'support_status_changed'
+  | 'support_autoclose_warning'
+  | 'support_closed'
+  | 'support_staff_new_ticket'
+  | 'support_staff_user_reply'
 
 export interface KeyboardButton {
   text: string
   url?: string
   webAppUrl?: string
-  /** Inline-кнопка с действием (`cx:<id события>` — отмена записи, `oa:<id>` — принять место, 20.3.3). */
+  /**
+   * Inline-кнопка с действием (`cx:<id события>` — отмена записи, `oa:<id>` — принять место, 20.3.3;
+   * `ss:<id обращения>` — «Вопрос решён», 29.1.2).
+   */
   callbackData?: string
 }
 
@@ -112,7 +123,28 @@ export interface TemplateParams {
   /** Решение root по странице группы (24.1.3): причина и «Что исправить»; автор не передаётся. */
   reasonTitle?: string
   note?: string
+  /** Обращение в поддержку (29.1.2): id, номер `S-NNNN`, тема; текст ответа поддержки. */
+  ticketId?: number
+  /** Сообщение обращения, итог доставки которого фиксируется (ответ поддержки). */
+  messageId?: number
+  ticketNumber?: string
+  ticketTopic?: string
+  replyText?: string
+  /** Новый статус обращения (`support_status_changed`); `autoclose` — закрыто автоматически. */
+  ticketStatus?: string
+  autoclose?: boolean
 }
+
+/** Подписи статусов обращения для пользователя (P-22). */
+const SUPPORT_STATUS_LABEL: Record<string, string> = {
+  new: 'Новое',
+  in_progress: 'В работе',
+  answered: 'Есть ответ',
+  solved: 'Решено',
+}
+
+/** Предел текста ответа в сообщении бота: лимит Telegram 4096 символов вместе с заголовком. */
+const SUPPORT_REPLY_MAX = 3500
 
 /** « · мест: N» для операций над несколькими местами; одно место — текст R0.7 без изменений. */
 const seatsNote = (p: TemplateParams): string =>
@@ -143,6 +175,24 @@ export function renderMessage(type: NotificationType, p: TemplateParams): Render
     if (!p.eventId) return rows.length ? rows : undefined
     return [...rows, [{ text, callbackData: `${prefix}:${p.eventId}` }]]
   }
+
+  // поддержка (29.1.2): «Ответить» открывает переписку в Mini App, «Вопрос решён» — callback бота
+  const ticket = `${p.ticketNumber ? esc(p.ticketNumber) : 'Обращение'}${
+    p.ticketTopic ? ` · «${esc(p.ticketTopic)}»` : ''
+  }`
+  const supportButtons = (withSolve: boolean): KeyboardButton[][] | undefined => {
+    const rows: KeyboardButton[][] = p.miniAppUrl
+      ? [[{ text: 'Ответить', webAppUrl: p.miniAppUrl }]]
+      : []
+    if (withSolve && p.ticketId)
+      rows.push([{ text: 'Вопрос решён', callbackData: `ss:${p.ticketId}` }])
+    return rows.length ? rows : undefined
+  }
+  const supportOpen = (): KeyboardButton[][] | undefined =>
+    p.miniAppUrl ? [[{ text: 'Открыть переписку', webAppUrl: p.miniAppUrl }]] : undefined
+  // команда поддержки работает в кабинете (R-13): обычная ссылка
+  const staffOpen = (): KeyboardButton[][] | undefined =>
+    p.miniAppUrl ? [[{ text: 'Открыть обращение', url: p.miniAppUrl }]] : undefined
 
   const title = p.eventTitle ? esc(p.eventTitle) : 'событие'
   const when = p.eventDate ? `\n📅 ${esc(p.eventDate)}` : ''
@@ -394,6 +444,50 @@ ${esc(p.note)}`
           `по ссылке; индексацию решает ваша настройка.`,
         keyboard: cabinetBtn(),
       }
+    case 'support_ticket_received':
+      return {
+        text:
+          `📨 <b>Обращение принято</b>\n${ticket}\n\n` +
+          `Ответим в рабочее время: пн–пт 9:00–20:00, сб–вс 10:00–18:00. Ответ придёт сюда.`,
+        keyboard: supportOpen(),
+      }
+    case 'support_reply': {
+      const body = p.replyText ?? ''
+      // по code points: срез по UTF-16 разорвал бы суррогатную пару (эмодзи) на границе
+      const points = Array.from(body)
+      const text =
+        points.length > SUPPORT_REPLY_MAX ? `${points.slice(0, SUPPORT_REPLY_MAX).join('')}…` : body
+      return {
+        text: `💬 <b>Ответ поддержки</b>\n${ticket}\n\n${esc(text)}`,
+        keyboard: supportButtons(true),
+      }
+    }
+    case 'support_status_changed':
+      return {
+        text:
+          `🔄 ${ticket}\n` +
+          `Статус: <b>${esc(SUPPORT_STATUS_LABEL[p.ticketStatus ?? ''] ?? p.ticketStatus ?? '—')}</b>`,
+        keyboard: supportOpen(),
+      }
+    case 'support_autoclose_warning':
+      return {
+        text:
+          `⏳ <b>Закроем через сутки</b>\n${ticket}\n\n` +
+          `Если вопрос остался — ответьте, и мы продолжим. Если всё решено — нажмите «Вопрос решён».`,
+        keyboard: supportButtons(true),
+      }
+    case 'support_closed':
+      return {
+        text:
+          `✅ <b>Обращение закрыто</b>\n${ticket}\n\n` +
+          (p.autoclose ? `3 дня без ответа — закрыли автоматически. ` : '') +
+          `Если вопрос вернётся — ответьте в течение 7 дней.`,
+        keyboard: supportButtons(false),
+      }
+    case 'support_staff_new_ticket':
+      return { text: `🆕 <b>Новое обращение</b>\n${ticket}`, keyboard: staffOpen() }
+    case 'support_staff_user_reply':
+      return { text: `💬 <b>Ответ пользователя</b>\n${ticket}`, keyboard: staffOpen() }
     case 'waitlist_offer_expired':
       return {
         text:
