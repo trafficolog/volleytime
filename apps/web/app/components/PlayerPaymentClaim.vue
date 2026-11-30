@@ -83,7 +83,7 @@ async function send(method: 'POST' | 'DELETE', body?: { method: ClaimMethod }) {
 <template>
   <section
     v-if="visible && view"
-    class="vt-card p-4 mt-3"
+    class="vt-card vt-card--raised p-4 mt-3"
     data-testid="payment-claim"
     aria-label="Оплата"
   >

@@ -30,6 +30,8 @@ export interface RosterBooking {
   allocatedAmount: number | null
   /** Действующее предложение места из очереди (20.3.1). */
   offer: RosterOffer | null
+  /** «Я оплатил» (30.2.2): заявление игрока; только у видящих деньги события. */
+  paymentClaim?: { method: 'cash' | 'transfer' } | null
 }
 
 export type RosterTone = 'default' | 'grass' | 'amber' | 'rose'

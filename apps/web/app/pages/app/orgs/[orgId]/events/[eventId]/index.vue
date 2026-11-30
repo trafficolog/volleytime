@@ -22,7 +22,7 @@ import {
   resolvablePaymentId,
   seatsWordRu,
 } from '~/utils/organizer-roster'
-import { claimRejectQuestion, claimSubtitle, paymentConfirmUrl } from '~/utils/payment-claim'
+import { claimRejectQuestion, paymentConfirmUrl } from '~/utils/payment-claim'
 import { levelTitle, type PlayerLevelView } from '~/utils/player-level'
 import { pendingLabel, waitlistOrganizerLabel } from '~/utils/status-model'
 
@@ -497,12 +497,6 @@ async function resolvePayment(booking: EventBookingRow, action: 'confirm' | 'rej
                   <template #actions="{ view }">
                     <div class="vt-desktop-event-detail__actions">
                       <template v-if="view.canResolvePayment && !cancelled">
-                        <span
-                          v-if="booking.paymentClaim"
-                          class="vt-chip vt-chip--amber"
-                          data-testid="claim-chip"
-                          >{{ claimSubtitle(booking.paymentClaim.method) }}</span
-                        >
                         <span class="vt-cap" aria-hidden="true">Оплата</span>
                         <button
                           type="button"

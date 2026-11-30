@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { BOOKING_METHOD_LABELS, displayName, formatMoneyRu } from '~/utils/labels'
+import { claimSubtitle } from '~/utils/payment-claim'
 import {
   offerTextOf,
   ORGANIZER_ROSTER_LABELS,
@@ -48,6 +49,8 @@ const sub = computed(() =>
     // у абонемента способ уже назван чипом «абон.»
     view.value.chip?.text === ORGANIZER_ROSTER_LABELS.subscription ? null : method.value,
     view.value.queuedText,
+    // «Я оплатил» (30.2.2): видно только тем, кто видит деньги события — в строке тренера без флага поля нет
+    props.booking.paymentClaim ? claimSubtitle(props.booking.paymentClaim.method) : null,
     props.tz ? offerTextOf(props.booking.offer, props.tz) : null,
   ]
     .filter(Boolean)
