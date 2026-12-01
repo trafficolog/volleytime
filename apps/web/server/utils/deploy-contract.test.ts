@@ -297,6 +297,50 @@ describe('fallback deployment contract', () => {
       expect(existsSync(output)).toBe(false)
     },
   )
+  // 29.1.3: вложения поддержки — приватный бакет; набор ключей задаётся целиком или не задаётся
+  const supportS3 = {
+    SUPPORT_S3_ENDPOINT: 'https://s3.example',
+    SUPPORT_S3_REGION: 'ru-1',
+    SUPPORT_S3_BUCKET: 'vt-support',
+    SUPPORT_S3_ACCESS_KEY_ID: 'support-key-id',
+    SUPPORT_S3_SECRET_ACCESS_KEY: 'support-secret-value',
+  }
+  it('renders support attachment storage keys when the full set is given, or none', () => {
+    for (const extra of [supportS3, {}]) {
+      const dir = mkdtempSync(join(tmpdir(), 'volleytime-support-s3-'))
+      dirs.push(dir)
+      const output = join(dir, '.env.production')
+      const env: NodeJS.ProcessEnv = { ...process.env, ...requiredEnv, ...extra }
+      if (!('SUPPORT_S3_BUCKET' in extra)) for (const key of Object.keys(supportS3)) delete env[key]
+      const result = spawnSync(process.execPath, [rendererPath, output], { env, encoding: 'utf8' })
+      expect(result.status, result.stderr).toBe(0)
+      const rendered = readFileSync(output, 'utf8')
+      for (const [key, value] of Object.entries(supportS3))
+        expect(rendered).toContain(`
+${key}="${key in extra ? value : ''}"
+`)
+    }
+  })
+  it.each(Object.keys(supportS3))(
+    'fails before writing when support storage misses %s, printing names only',
+    (missing) => {
+      const dir = mkdtempSync(join(tmpdir(), 'volleytime-support-s3-'))
+      dirs.push(dir)
+      const output = join(dir, '.env.production')
+      const env: NodeJS.ProcessEnv = { ...process.env, ...requiredEnv, ...supportS3 }
+      delete env[missing]
+      const result = spawnSync(process.execPath, [rendererPath, output], { env, encoding: 'utf8' })
+      expect(result.status).not.toBe(0)
+      expect(result.stderr).toContain(missing)
+      expect(result.stderr).not.toContain('support-secret-value')
+      expect(existsSync(output)).toBe(false)
+    },
+  )
+  it('passes support storage settings to the renderer only from secrets', () => {
+    const workflow = readFileSync(workflowPath, 'utf8')
+    for (const key of Object.keys(supportS3))
+      expect(workflow).toContain(`${key}: ${'$'}{{ secrets.${key} }}`)
+  })
   it('passes every release flag to the renderer only from nonsecret repository variables', () => {
     const workflow = readFileSync(workflowPath, 'utf8')
     for (const key of [

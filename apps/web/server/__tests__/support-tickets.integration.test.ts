@@ -35,6 +35,9 @@ const USER_ROUTES = [
   'GET /api/support/tickets/:id',
   'POST /api/support/tickets/:id/messages',
   'POST /api/support/tickets/:id/solve',
+  // 29.1.3 (P-24): загрузка вложения и варианты «К чему относится»; роли и IDOR — support-attachments
+  'POST /api/support/uploads',
+  'GET /api/support/context',
 ]
 
 /** 29.1.2 (P-23): переписка по ссылке из письма — без сессии, по одноразовому токену. */

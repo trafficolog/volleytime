@@ -4,7 +4,11 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { runMigrations } from './migrate'
-import { rollbackMemberLastMode, rollbackUserMerges } from './migration-test-helpers'
+import {
+  rollbackMemberLastMode,
+  rollbackSupportAttachments,
+  rollbackUserMerges,
+} from './migration-test-helpers'
 import { rollbackLastMigration } from './rollback'
 
 const TAG = '0056_user_merges'
@@ -63,7 +67,7 @@ describe('migration 0056 user merges (integration)', { timeout: 90_000 }, () => 
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackUserMerges(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
       await runMigrations(url)
       // помощник старой миграции сначала снимает 0056
@@ -114,6 +118,8 @@ describe('migration 0056 user merges (integration)', { timeout: 90_000 }, () => 
       await sql`INSERT INTO user_merges (primary_user_id, secondary_user_id, snapshot)
         VALUES (${a}, ${b}, '{}')`
       await sql`UPDATE users SET merged_into_user_id = ${a}, merged_at = now() WHERE id = ${b}`
+      // 29.1.3: новая миграция откатывается первой
+      expect(await rollbackSupportAttachments(url)).toBe('0057_support_attachments')
       await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0056 refused/)
       expect(await applied(sql)).toBe(true)
       await sql`UPDATE users SET merged_into_user_id = NULL, merged_at = NULL`
