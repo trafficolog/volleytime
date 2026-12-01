@@ -184,8 +184,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function render(role: StaffState = 'support', onError?: (e: unknown) => void) {
+async function render(
+  role: StaffState = 'support',
+  onError?: (e: unknown) => void,
+  unknownUserId = false,
+) {
   stubPlatformStaff(role)
+  if (unknownUserId)
+    vi.stubGlobal('usePlatformStaffMe', () => ({
+      data: ref({ ...staffMe('support'), userId: null }),
+      pending: ref(false),
+      error: ref(null),
+      refresh: vi.fn(),
+    }))
   wrapper = mount(
     defineComponent({ render: () => h(Suspense, null, { default: () => h(SupportTicket) }) }),
     {
@@ -293,12 +304,12 @@ describe('root «Поддержка»: карточка обращения (29.3
     expect(w.find('[data-testid="undelivered"]').exists()).toBe(false)
   })
 
-  it('user card: links to the profile and organization, Telegram and email for the team', async () => {
+  it('user card: a signed-in author shows name, Telegram and profile link, not the email', async () => {
     const w = await render()
     const card = w.get('[data-testid="ticket-user"]')
     expect(card.text()).toContain('Артём Кравцов')
     expect(card.text()).toContain('@artyomk')
-    expect(card.text()).toContain('artem@example.test')
+    expect(card.text()).not.toContain('artem@example.test')
     expect(card.get('a[href="/root/users/100"]').text()).toContain('Профиль')
     expect(card.get('a[href="/root/organizations/3"]').text()).toContain('Организация')
   })
@@ -441,6 +452,45 @@ describe('root «Поддержка»: карточка обращения (29.3
       await flushPromises()
     })
 
+    it('the reply went through but the follow-up status change failed: text is cleared, only the status can be retried', async () => {
+      const posted = detail({
+        status: 'answered',
+        messages: [
+          ...detail().messages,
+          {
+            id: 9,
+            kind: 'support',
+            body: 'Решили',
+            author: { id: ME, name: 'Я' },
+            createdAt: iso(0),
+          },
+        ],
+      })
+      handlers[`POST ${TICKET_API}/messages`] = () => (current = posted)
+      let patches = 0
+      handlers[`PATCH ${TICKET_API}`] = () => {
+        patches += 1
+        if (patches === 1) throw fail(500)
+        return (current = { ...posted, status: 'solved' })
+      }
+      const w = await render()
+      await w.get('[data-testid="after-reply"]').setValue('solved')
+      await send(w, 'Решили')
+      // ответ ушёл: он в переписке, поле пустое, сообщение не «не удалось отправить»
+      expect(msgs(w)).toHaveLength(5)
+      expect((compose(w).element as HTMLTextAreaElement).value).toBe('')
+      expect(w.get('[role="alert"]').text()).toContain('Ответ отправлен, статус не изменён')
+      expect(calls('GET', TICKET_API)).toHaveLength(1)
+      // повторить можно только смену статуса, второй ответ не уходит
+      await w.get('[data-testid="retry-status"]').trigger('click')
+      await flushPromises()
+      expect(calls('POST', `${TICKET_API}/messages`)).toHaveLength(1)
+      expect(bodyOf(calls('PATCH', TICKET_API)[1]!)).toEqual({ status: 'solved' })
+      expect(selectValue(w, 'status-select')).toBe('solved')
+      expect(w.find('[data-testid="retry-status"]').exists()).toBe(false)
+      expect(w.find('[role="alert"]').exists()).toBe(false)
+    })
+
     it('a reply to a solved ticket is refused: the agent sees why and the fresh ticket', async () => {
       handlers[`POST ${TICKET_API}/messages`] = () => {
         current = detail({ status: 'solved', dueState: 'met' })
@@ -536,6 +586,27 @@ describe('root «Поддержка»: карточка обращения (29.3
       expect(calls('GET', STAFF_API)).toHaveLength(0)
       expect(w.find('[data-testid="assignee-select"]').exists()).toBe(false)
       expect(w.find('[data-testid="take"]').exists()).toBe(true)
+    })
+
+    it('any 403 during an action is shown as «Нет доступа», not the generic text', async () => {
+      handlers[`PATCH ${TICKET_API}`] = () => {
+        throw fail(403, 'forbidden.platform_role')
+      }
+      const w = await render()
+      await w.get('[data-testid="solve"]').trigger('click')
+      await flushPromises()
+      expect(w.get('[role="alert"]').text()).toContain('Нет доступа')
+      expect(w.get('[role="alert"]').text()).not.toContain('Не удалось')
+    })
+
+    it('«Взять в работу» is hidden until the signed-in member is known', async () => {
+      current = detail({ status: 'new', assignee: null })
+      const w = await render()
+      expect(w.find('[data-testid="take"]').exists()).toBe(true)
+      w.unmount()
+      wrapper = undefined
+      const w2 = await render('support', undefined, true)
+      expect(w2.find('[data-testid="take"]').exists()).toBe(false)
     })
 
     it('an invalid assignee: the reason is shown and the ticket is reloaded', async () => {
