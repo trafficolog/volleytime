@@ -7844,7 +7844,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "user_merges_secondary_user_id_users_id_fk": {
@@ -7857,7 +7857,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "restrict",
           "onUpdate": "no action"
         },
         "user_merges_author_user_id_users_id_fk": {

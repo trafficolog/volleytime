@@ -36,12 +36,18 @@ const DismissInput = z.object({ userIds: z.tuple([UserId, UserId]) }).strict()
 type MemberRole = 'owner' | 'organizer' | 'coach' | 'player' | 'assistant'
 type MemberStatus = 'pending' | 'active' | 'guest' | 'blocked' | 'left' | 'rejected'
 
-/** Членство в группе, где были обе записи (решение Q2): прежние роль и статус обеих строк. */
+/**
+ * Членство в группе, где были обе записи (решение Q2): прежние роль и статус обеих строк и значения,
+ * записанные склейкой в строку основной (`mergedRole`/`mergedStatus`). Отмена возвращает прежние
+ * значения, только если строки с тех пор не менялись (Q6: новое остаётся у основной).
+ */
 interface MembershipMerge {
   organizationId: number
   primaryRowId: number
   primaryRole: MemberRole
   primaryStatus: MemberStatus
+  mergedRole: MemberRole
+  mergedStatus: MemberStatus
   secondaryRowId: number
   secondaryRole: MemberRole
   secondaryStatus: MemberStatus
@@ -61,6 +67,12 @@ interface SignInSnapshot {
  */
 interface MergeSnapshot {
   bookingIds: number[]
+  /**
+   * Отменённые записи второй на события, где у основной своя запись: строка остаётся у второй
+   * (`bookings_event_user_unique` действует на все статусы) как история, а их платежи переходят к
+   * основной (решение владельца 2026-12-01, A) и входят в `paymentIds`.
+   */
+  keptBookingIds: number[]
   paymentIds: number[]
   subscriptionIds: number[]
   autoBookingIds: number[]
@@ -226,15 +238,7 @@ async function relinkBack(db: Db, table: string, rowIds: number[], from: number,
 
 /** Членства второй записи: перенос или объединение со строкой основной (решение Q2). */
 async function mergeMemberships(db: Db, p: number, s: number) {
-  const pairs = await rows<{
-    organizationId: number
-    primaryRowId: number
-    primaryRole: MemberRole
-    primaryStatus: MemberStatus
-    secondaryRowId: number
-    secondaryRole: MemberRole
-    secondaryStatus: MemberStatus
-  }>(
+  const pairs = await rows<Omit<MembershipMerge, 'mergedRole' | 'mergedStatus'>>(
     db,
     sql`SELECT ms.organization_id AS "organizationId",
         mp.id AS "primaryRowId", mp.role AS "primaryRole", mp.status AS "primaryStatus",
@@ -245,6 +249,7 @@ async function mergeMemberships(db: Db, p: number, s: number) {
       ORDER BY ms.organization_id
       FOR UPDATE OF ms, mp`,
   )
+  const merged: MembershipMerge[] = []
   for (const m of pairs) {
     const candidates = [
       { role: m.primaryRole, status: m.primaryStatus },
@@ -272,16 +277,80 @@ async function mergeMemberships(db: Db, p: number, s: number) {
           status = ${status}::member_status, updated_at = now()
         WHERE id = ${m.primaryRowId}`,
     )
+    merged.push({ ...m, mergedRole: keep, mergedStatus: status })
   }
-  const merged = pairs.map((m) => sql`${m.secondaryRowId}`)
+  const mergedIds = pairs.map((m) => sql`${m.secondaryRowId}`)
   const moved = await relink(
     db,
     'organization_members',
     s,
     p,
-    merged.length ? sql`AND id NOT IN (${sql.join(merged, sql`, `)})` : sql``,
+    mergedIds.length ? sql`AND id NOT IN (${sql.join(mergedIds, sql`, `)})` : sql``,
   )
-  return { moved, merged: pairs }
+  return { moved, merged }
+}
+
+const inList = (list: number[]) =>
+  sql.join(
+    list.map((id) => sql`${id}`),
+    sql`, `,
+  )
+
+/**
+ * Что изменилось после склейки так, что отмена затёрла бы новое (Q6): строка объединённого членства
+ * основной не совпадает с записанной склейкой (блокировка, смена роли, выход), строка второй уже не
+ * «вышедший игрок», или группа, перешедшая от второй, сменила владельца. Найдено — отмена целиком
+ * отклоняется.
+ */
+async function changedSinceMerge(
+  db: Db,
+  snap: MergeSnapshot,
+  p: number,
+  s: number,
+): Promise<UserMergeConflict[]> {
+  const found: UserMergeConflict[] = []
+  if (snap.mergedMemberships.length) {
+    const rowIds = snap.mergedMemberships.flatMap((m) => [m.primaryRowId, m.secondaryRowId])
+    const current = await rows<{
+      id: number
+      userId: number
+      role: MemberRole
+      status: MemberStatus
+    }>(
+      db,
+      sql`SELECT id, user_id AS "userId", role, status FROM organization_members
+        WHERE id IN (${inList(rowIds)}) FOR UPDATE`,
+    )
+    const byId = new Map(current.map((r) => [r.id, r]))
+    const orgs = snap.mergedMemberships
+      .filter((m) => {
+        const pr = byId.get(m.primaryRowId)
+        const sr = byId.get(m.secondaryRowId)
+        return (
+          !pr ||
+          !sr ||
+          pr.userId !== p ||
+          pr.role !== m.mergedRole ||
+          pr.status !== m.mergedStatus ||
+          sr.userId !== s ||
+          sr.role !== 'player' ||
+          sr.status !== 'left'
+        )
+      })
+      .map((m) => m.organizationId)
+    if (orgs.length)
+      found.push({ reason: 'membership_changed', ids: [...orgs].sort((a, b) => a - b) })
+  }
+  if (snap.organizationIds.length) {
+    const handedOver = await rows<{ id: number }>(
+      db,
+      sql`SELECT id FROM organizations
+        WHERE id IN (${inList(snap.organizationIds)}) AND owner_user_id <> ${p}
+        ORDER BY id FOR UPDATE`,
+    )
+    if (handedOver.length) found.push({ reason: 'ownership_changed', ids: ids(handedOver) })
+  }
+  return found
 }
 
 function countsOf(snapshot: MergeSnapshot): UserMergeMovedCounts {
@@ -386,7 +455,11 @@ const PHONE_KEY = (alias: string) =>
  * это история, строка второй записи остаётся.
  */
 export const platformUserMergeService = {
-  /** Подсказки пар: запись с Telegram без email и запись с email без Telegram, похожие по имени или телефону. */
+  /**
+   * Подсказки пар: запись с Telegram без email и запись с email без Telegram, похожие по имени или
+   * телефону. Пары, где у обеих есть email или Telegram, не подсказываются: склейка упрётся в
+   * `both_email`/`both_telegram` (решение владельца 2026-12-01, B).
+   */
   async duplicates(ctx: ServiceContext): Promise<UserDuplicatesList> {
     await assertRootAdmin(ctx, 'usersManage')
     const db = getDb(ctx)
@@ -395,34 +468,28 @@ export const platformUserMergeService = {
       bId: number
       byName: boolean
       byPhone: boolean
-      byEmail: boolean
     }>(
       db,
       sql`WITH t AS (
-          SELECT u.id, u.created_at, ${NAME_KEY('u')} AS name_key, ${PHONE_KEY('u')} AS phone_key,
-            lower(u.email) AS email_key
+          SELECT u.id, u.created_at, ${NAME_KEY('u')} AS name_key, ${PHONE_KEY('u')} AS phone_key
           FROM ${users} u
-          WHERE u.telegram_user_id IS NOT NULL AND ${CANDIDATE('u')}
+          WHERE u.telegram_user_id IS NOT NULL AND u.email IS NULL AND ${CANDIDATE('u')}
         ), e AS (
-          SELECT u.id, u.created_at, ${NAME_KEY('u')} AS name_key, ${PHONE_KEY('u')} AS phone_key,
-            lower(u.email) AS email_key
+          SELECT u.id, u.created_at, ${NAME_KEY('u')} AS name_key, ${PHONE_KEY('u')} AS phone_key
           FROM ${users} u
           WHERE u.telegram_user_id IS NULL AND u.email IS NOT NULL AND ${CANDIDATE('u')}
         ), pairs AS (
           SELECT t.id AS t_id, e.id AS e_id, t.created_at AS t_created, e.created_at AS e_created,
             (t.name_key = e.name_key) AS by_name,
-            (length(t.phone_key) >= ${MIN_PHONE_DIGITS} AND t.phone_key = e.phone_key) AS by_phone,
-            (t.email_key = e.email_key) AS by_email
+            (length(t.phone_key) >= ${MIN_PHONE_DIGITS} AND t.phone_key = e.phone_key) AS by_phone
           FROM t JOIN e ON t.id <> e.id AND (
             t.name_key = e.name_key
-            OR (length(t.phone_key) >= ${MIN_PHONE_DIGITS} AND t.phone_key = e.phone_key)
-            OR t.email_key = e.email_key)
+            OR (length(t.phone_key) >= ${MIN_PHONE_DIGITS} AND t.phone_key = e.phone_key))
         )
         SELECT
           CASE WHEN (t_created, t_id) < (e_created, e_id) THEN t_id ELSE e_id END AS "aId",
           CASE WHEN (t_created, t_id) < (e_created, e_id) THEN e_id ELSE t_id END AS "bId",
-          coalesce(by_name, false) AS "byName", coalesce(by_phone, false) AS "byPhone",
-          coalesce(by_email, false) AS "byEmail"
+          coalesce(by_name, false) AS "byName", coalesce(by_phone, false) AS "byPhone"
         FROM pairs
         WHERE NOT EXISTS (SELECT 1 FROM ${userDuplicateDismissals} d
           WHERE d.user_a_id = least(t_id, e_id) AND d.user_b_id = greatest(t_id, e_id))
@@ -472,7 +539,6 @@ export const platformUserMergeService = {
       const reasons: UserDuplicateReason[] = []
       if (f.byName) reasons.push('name')
       if (f.byPhone) reasons.push('phone')
-      if (f.byEmail) reasons.push('email')
       return { accounts: [byId.get(f.aId)!, byId.get(f.bId)!], reasons }
     })
     return { pairs }
@@ -556,14 +622,15 @@ export const platformUserMergeService = {
         )
         const notKept = (column: string) =>
           keptBookings.length
-            ? sql`AND (${sql.identifier(column)} IS NULL OR ${sql.identifier(column)} NOT IN (${sql.join(
+            ? sql`AND ${sql.identifier(column)} NOT IN (${sql.join(
                 keptBookings.map((id) => sql`${id}`),
                 sql`, `,
-              )}))`
+              )})`
             : sql``
 
         const bookingIds = await relink(db, 'bookings', s, p, notKept('id'))
-        const paymentIds = await relink(db, 'payments', s, p, notKept('booking_id'))
+        // деньги не остаются у склеенной записи: платежи её отменённых записей — тоже к основной (A)
+        const paymentIds = await relink(db, 'payments', s, p)
         const subscriptionIds = await relink(db, 'subscriptions', s, p)
         const autoBookingIds = await relink(db, 'series_auto_bookings', s, p)
         const inviteRequestIds = await relink(db, 'event_invite_requests', s, p)
@@ -607,6 +674,7 @@ export const platformUserMergeService = {
 
         const snapshot: MergeSnapshot = {
           bookingIds,
+          keptBookingIds: keptBookings,
           paymentIds,
           subscriptionIds,
           autoBookingIds,
@@ -708,6 +776,13 @@ export const platformUserMergeService = {
           )
         }
         const snap = m.snapshot
+        const changed = await changedSinceMerge(db, snap, p, s)
+        if (changed.length) {
+          throw conflict(
+            changed,
+            'Отмена невозможна: членство или владение группой изменились после склейки',
+          )
+        }
 
         // способы входа: основная отдаёт перенесённые поля, вторая получает их обратно
         await db.execute(
@@ -737,7 +812,8 @@ export const platformUserMergeService = {
         await relinkBack(db, 'series_auto_bookings', snap.autoBookingIds, p, s)
         await relinkBack(db, 'event_invite_requests', snap.inviteRequestIds, p, s)
         await relinkBack(db, 'organization_members', snap.membershipIds, p, s)
-        // объединённые членства: сначала основная возвращает прежнюю роль (owner не задваивается)
+        // объединённые членства (не менялись — проверено выше): сначала основная возвращает прежнюю
+        // роль (owner не задваивается)
         for (const mm of snap.mergedMemberships) {
           await db.execute(
             sql`UPDATE organization_members SET role = ${mm.primaryRole}::member_role,

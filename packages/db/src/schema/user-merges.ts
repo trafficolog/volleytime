@@ -23,12 +23,14 @@ export const userMerges = pgTable(
   'user_merges',
   {
     id: serial('id').primaryKey(),
+    // RESTRICT (решение владельца 2026-12-01): история и снимки склеек сохраняются, пользователя
+    // со склейками жёстко удалить нельзя
     primaryUserId: integer('primary_user_id')
       .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+      .references(() => users.id, { onDelete: 'restrict' }),
     secondaryUserId: integer('secondary_user_id')
       .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
+      .references(() => users.id, { onDelete: 'restrict' }),
     authorUserId: integer('author_user_id').references(() => users.id, { onDelete: 'set null' }),
     snapshot: jsonb('snapshot').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

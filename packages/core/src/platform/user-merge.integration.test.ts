@@ -677,7 +677,9 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       const owners = await db
         .select()
         .from(organizationMembers)
-        .where(and(eq(organizationMembers.organizationId, g), eq(organizationMembers.role, 'owner')))
+        .where(
+          and(eq(organizationMembers.organizationId, g), eq(organizationMembers.role, 'owner')),
+        )
       expect(owners.map((r) => r.userId)).toEqual([heir])
       expect((await userRow(s)).mergedIntoUserId).toBe(p)
     })

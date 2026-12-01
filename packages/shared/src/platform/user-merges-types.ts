@@ -6,8 +6,11 @@
 /** Отмена склейки доступна столько дней после неё. */
 export const USER_MERGE_UNDO_DAYS = 7
 
-/** Почему пара похожа на одного человека. */
-export const USER_DUPLICATE_REASONS = ['name', 'phone', 'email'] as const
+/**
+ * Почему пара похожа на одного человека. Совпадение email не подсказывается: у записи с Telegram
+ * тогда свой email, и склейка упрётся в `both_email`.
+ */
+export const USER_DUPLICATE_REASONS = ['name', 'phone'] as const
 export type UserDuplicateReason = (typeof USER_DUPLICATE_REASONS)[number]
 
 /** Учётная запись в подсказке: без телефона и числового Telegram id. */
@@ -48,6 +51,10 @@ export type UserMergeConflictReason =
   | 'both_email'
   /** Telegram привязан к обеим записям. */
   | 'both_telegram'
+  /** Отмена: членство основной в группе изменилось после склейки (блокировка, роль, выход). */
+  | 'membership_changed'
+  /** Отмена: группа, перешедшая от второй записи, сменила владельца после склейки. */
+  | 'ownership_changed'
 
 export interface UserMergeConflict {
   reason: UserMergeConflictReason
