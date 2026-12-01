@@ -191,7 +191,7 @@ async function loadManagerExtras(requestedOrgId: number, isCurrent: () => boolea
       eventBalance?: { balance: number; low: boolean; unlimited?: { until: string } | null }
     }>(`/api/organizations/${requestedOrgId}/event-balance`),
     $fetch<{ events?: NonNullable<typeof todayEvents.value> }>(
-      `/api/organizations/${requestedOrgId}/events?from=${day}&to=${day}`,
+      `/api/organizations/${requestedOrgId}/events?filter=all&from=${day}&to=${day}`,
     ),
   ])
   if (!isCurrent()) return

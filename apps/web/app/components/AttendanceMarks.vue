@@ -11,6 +11,7 @@ import {
   initialSeats,
   MARK_ICONS,
   MARK_LABELS,
+  MARK_LEGEND,
   MARKS,
   rejectedBookingId,
   setAllSeats,
@@ -303,6 +304,16 @@ async function save() {
         <VtChip :tone="i === 0 ? 'amber' : 'default'" data-testid="position-chip"
           >{{ p.label }} {{ p.count }}</VtChip
         >
+      </li>
+    </ul>
+
+    <ul
+      v-if="markable.length > 0 && !readonlyView"
+      class="attendance__legend flex justify-end gap-3 text-xs text-vt-mute-2"
+      aria-label="Значки отметок"
+    >
+      <li v-for="m in MARKS" :key="m" class="flex items-center gap-1">
+        <VtIcon :name="MARK_ICONS[m]" :size="12" /> {{ MARK_LEGEND[m] }}
       </li>
     </ul>
 

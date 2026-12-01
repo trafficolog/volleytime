@@ -18,16 +18,18 @@ const label = computed(() => todayLabel(props.event, props.tz))
 <template>
   <NuxtLink
     :to="`/m/orgs/${orgId}/events/${event.id}/roster`"
-    class="vt-card vt-card--hero organizer-today flex items-center gap-3 p-4"
+    class="vt-card vt-card--hero organizer-today block p-4"
     data-testid="organizer-today"
   >
-    <span class="min-w-0 flex-1">
-      <span class="vt-cap block !text-[var(--vt-on-hero-2)]">{{ label }}</span>
-      <span class="mt-1 block text-[17px] font-bold">Состав и отметка</span>
-      <span v-if="event.taken !== undefined" class="vt-mono mt-1 block text-[13px]"
-        >{{ event.taken }} / {{ event.capacity }}</span
-      >
+    <span class="flex items-center gap-3">
+      <span class="min-w-0 flex-1">
+        <span class="vt-cap block !text-[var(--vt-on-hero-2)]">{{ label }}</span>
+        <span class="mt-1 block text-[17px] font-bold">Состав и отметка</span>
+        <span v-if="event.taken !== undefined" class="vt-mono mt-1 block text-[13px]"
+          >{{ event.taken }} / {{ event.capacity }}</span
+        >
+      </span>
+      <VtIcon name="chevron-r" :size="18" class="shrink-0" aria-hidden="true" />
     </span>
-    <VtIcon name="chevron-r" :size="18" aria-hidden="true" />
   </NuxtLink>
 </template>

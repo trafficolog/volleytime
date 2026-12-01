@@ -432,6 +432,14 @@ describe('AttendanceMarks: «Состав сегодня» (30.2.3, M-26)', () =
     expect(chips).toEqual(['связ. 1', 'либеро 2'])
   })
 
+  it('shows the legend of the three marks above the rows, not in the read-only view', () => {
+    const w = mountMarks({ levels }, rows())
+    expect(w.get('.attendance__legend').text()).toBe('пришёл опоздал не пришёл')
+    vi.setSystemTime(at(30))
+    const closed = mountMarks({ levels, manager: false }, rows())
+    expect(closed.find('.attendance__legend').exists()).toBe(false)
+  })
+
   it('with money the payment lines stay after the marking window closed: money is independent of it', () => {
     vi.setSystemTime(at(30))
     const w = mountMarks({ levels, money: true, manager: false }, rows())
