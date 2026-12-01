@@ -2,11 +2,11 @@
 id: '30.2.2'
 phase: '30'
 epic: '30.2'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
-last_reviewed: 2026-11-30
-status_note: 'Шаг 1 (контракт и API) — #369. Шаг 2 (UI игрока, заявления организатора и тренера с флагом, колонка «Источник» кассы, находки ревью шага 1) — PR шага 2; остаётся ревью claude-opus-5-5 и закрытие после merge. Релиз v0.6.0 (D-34).'
+last_reviewed: 2026-12-01
+status_note: 'Сделано в #369 (контракт) и #376 (UI, 914b53db), CI зелёный, ревью Opus с тестами: merge. Источник онлайн-платежа — «Система» (владелец, 2026-12-01).'
 ref_id: 'P-20'
 complexity: L
 impl_model: claude-opus-5-5

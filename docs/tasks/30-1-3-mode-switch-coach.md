@@ -2,11 +2,11 @@
 id: '30.1.3'
 phase: '30'
 epic: '30.1'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
-last_reviewed: 2026-11-30
-status_note: 'Перепланирование 19.0.5 (референс 2026-11-24). Релиз v0.6.0 (D-34).'
+last_reviewed: 2026-12-01
+status_note: 'Сделано в #375 (fc7be485), CI зелёный на 075646b6, ревью Opus с тестами: merge. «?» открывает лист до экрана M-34 (29.2.1); плитки «Разминка» и «Составы» — информационные.'
 ref_id: 'M-25'
 complexity: L
 impl_model: claude-sonnet-5-5
