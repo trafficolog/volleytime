@@ -26,11 +26,25 @@ async function columnApplied(url: string, table: string, column: string): Promis
 }
 
 /**
+ * Откат 0057 (29.1.3) отказывает, пока есть вложения или контекст обращений; тесты старых миграций
+ * работают на базах без них. Помощник откатывает 0057 и возвращает тег; следующая миграция
+ * добавляет свой шаг сюда.
+ */
+export async function rollbackSupportAttachments(url: string): Promise<string> {
+  const tag = await rollbackLastMigration(url)
+  if (tag !== '0057_support_attachments')
+    throw new Error(`expected 0057 to roll back first, got ${tag}`)
+  return tag
+}
+
+/**
  * Откат 0056 (30.4.4) отказывает, пока есть склейки пользователей; тесты старых миграций работают
  * на базах без них. Помощник откатывает 0056 и возвращает тег; следующая миграция добавляет свой
  * шаг сюда.
  */
 export async function rollbackUserMerges(url: string): Promise<string> {
+  // 29.1.3: новая миграция откатывается первой; повторный вызов после отказа 0056 её уже не найдёт
+  if (await tableApplied(url, 'support_attachments')) await rollbackSupportAttachments(url)
   const tag = await rollbackLastMigration(url)
   if (tag !== '0056_user_merges') throw new Error(`expected 0056 to roll back first, got ${tag}`)
   return tag

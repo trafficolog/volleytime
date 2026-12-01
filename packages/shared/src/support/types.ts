@@ -37,11 +37,75 @@ export type SupportUndeliveredReason = (typeof SUPPORT_UNDELIVERED_REASONS)[numb
 /** Ссылка на переписку из письма действует 30 дней (29.1.2). */
 export const SUPPORT_LINK_TTL_DAYS = 30
 
+/**
+ * Вложения (29.1.3, P-24): только изображения PNG, JPEG, HEIC — проверка по содержимому; до 3 на
+ * сообщение, до 10 МБ каждое.
+ */
+export const SUPPORT_ATTACHMENT_TYPES = ['image/png', 'image/jpeg', 'image/heic'] as const
+export type SupportAttachmentType = (typeof SUPPORT_ATTACHMENT_TYPES)[number]
+export const SUPPORT_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+export const SUPPORT_ATTACHMENTS_PER_MESSAGE = 3
+/** «К чему относится» — события и абонементы пользователя за последние 30 дней. */
+export const SUPPORT_CONTEXT_DAYS = 30
+/** Платформа клиента в контексте обращения. */
+export const SUPPORT_CONTEXT_PLATFORMS = ['telegram', 'browser'] as const
+export type SupportContextPlatform = (typeof SUPPORT_CONTEXT_PLATFORMS)[number]
+
+/** Вложение сообщения: короткоживущая подписанная ссылка; `null` — хранилище не настроено. */
+export interface SupportAttachmentView {
+  id: number
+  contentType: SupportAttachmentType
+  size: number
+  url: string | null
+}
+
+/** Подписанная ссылка на загрузку (`POST /support/uploads`): клиент кладёт объект PUT-запросом. */
+export interface SupportUploadTicket {
+  id: number
+  method: 'PUT'
+  uploadUrl: string
+  /** Заголовки, которые клиент обязан отправить (входят в подпись). */
+  headers: Record<string, string>
+  expiresAt: string
+}
+
+/** Варианты «К чему относится»: события и абонементы пользователя, без сумм. */
+export interface SupportContextOptions {
+  events: {
+    id: number
+    title: string
+    startsAt: string
+    organization: { id: number; name: string }
+  }[]
+  subscriptions: {
+    id: number
+    planName: string
+    status: string
+    organization: { id: number; name: string }
+  }[]
+}
+
+/**
+ * Контекст обращения (29.1.3): снимок при создании, не меняется. Роль и группа — с сервера;
+ * событие и абонемент — проверенные варианты пользователя; без сумм и реквизитов.
+ */
+export interface SupportTicketContext {
+  role: SupportAuthorRole
+  organization: { id: number; name: string } | null
+  event: SupportContextOptions['events'][number] | null
+  subscription: SupportContextOptions['subscriptions'][number] | null
+  screen: string | null
+  appVersion: string | null
+  platform: SupportContextPlatform | null
+  capturedAt: string
+}
+
 export interface SupportMessageView {
   id: number
   kind: SupportMessageKind
   body: string
   author: { id: number; name: string } | null
+  attachments: SupportAttachmentView[]
   createdAt: string
 }
 
@@ -64,6 +128,8 @@ export interface SupportTicketView {
 }
 
 export interface SupportTicketDetail extends SupportTicketView {
+  /** Контекст из приложения (29.1.3); `null` — обращение до 29.1.3 или читает не автор. */
+  context: SupportTicketContext | null
   messages: SupportMessageView[]
 }
 
@@ -94,5 +160,7 @@ export interface PlatformSupportTicketList {
 }
 
 export interface PlatformSupportTicketDetail extends PlatformSupportTicketRow {
+  /** Контекст из приложения (29.1.3); `null` — обращение до 29.1.3. */
+  context: SupportTicketContext | null
   messages: SupportMessageView[]
 }

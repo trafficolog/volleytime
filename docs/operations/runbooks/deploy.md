@@ -491,6 +491,32 @@ Email (the sign-in code, later support replies) is sent through the SMTP server 
 4. In the received message open the original headers: `Authentication-Results` shows `spf=pass`, `dkim=pass`, `dmarc=pass`. A fail points to the DNS record above.
 5. A wrong `SMTP_PASSWORD` shows in the log only as `Email delivery failed (auth)`; the log never contains the password, the code or the recipient. Record the result as release evidence.
 
+## Support attachments: private bucket (Task 29.1.3)
+
+Support tickets carry up to 3 images (PNG, JPEG, HEIC, 10 MB each) and a context snapshot. Files live in a **private** S3-compatible bucket at the same provider as backups but **separate from the backup bucket** (owner decision 2026-12-01); the database stores only metadata. Migration `0057_support_attachments` is additive: the table `support_attachments` and the nullable `support_tickets.context`. The previous runtime reads neither, so **application rollback needs no schema rollback, flag or guard predicate**. The migration rollback `packages/db/rollback/0057_support_attachments.sql` refuses while any attachment row or any ticket context exists (the row is the only link to its object in the bucket); bypassing it is an owner decision after `pg_dump -t support_attachments -t support_tickets` and emptying the bucket.
+
+**Variables** (all repository secrets; the Deploy step «Prepare production env» passes them, `scripts/render-production-env.mjs` writes them, web reads them through `env_file: .env`). Set all five or none: with none, attachments are off (`POST /api/support/uploads` answers `503 support.attachments_unavailable`, tickets work, web logs one warning at start); a partial set fails the renderer before writing (key names only). Web never logs the values.
+
+| Name                           | Meaning                                                                       |
+| ------------------------------ | ----------------------------------------------------------------------------- |
+| `SUPPORT_S3_ENDPOINT`          | provider origin, `https://…` without a path; objects are addressed path-style |
+| `SUPPORT_S3_REGION`            | region of the bucket as the provider names it (used in the SigV4 signature)   |
+| `SUPPORT_S3_BUCKET`            | the attachments bucket name (not the backup bucket)                           |
+| `SUPPORT_S3_ACCESS_KEY_ID`     | access key of a service account limited to this bucket                        |
+| `SUPPORT_S3_SECRET_ACCESS_KEY` | its secret; must not contain `$` (Compose `env_file` interpolation)           |
+
+**Provisioning (owner):**
+
+1. Create the bucket with **private** access (no public read, no listing for anonymous users), versioning off.
+2. Create a separate service account/key for this bucket only, with the minimum rights: `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` on `arn:…:<bucket>/support/*` (or the provider equivalent «object read/write» on this bucket). No bucket administration and no access to the backup bucket. Without `ListBucket` a missing object answers 403, which the application treats as «not uploaded».
+3. CORS on the bucket so the Mini App and the cabinet can upload directly: allowed origin `https://<DOMAIN>` (the `WEB_URL` origin; the Mini App is served from the same origin), methods `PUT` and `GET`, allowed headers `content-type`, exposed headers `etag`, max age 3600.
+4. Lifecycle (recommended): none is required — the scheduler step `support.uploads_cleanup` removes uploads never attached within an hour. Attached files are kept while their ticket exists. The bucket is **not** part of the nightly database backup; if the owner wants copies, enable the provider's replication or a separate backup for this bucket.
+5. Add the five secrets, then Deploy a **new** `prod` SHA (values take effect only with a new Deploy).
+
+**How it works.** `POST /api/support/uploads` checks type and size and returns a 5-minute SigV4 PUT link (content type and length are signed). When the message is sent, the server checks its own upload: `HEAD` size must match, the first 16 bytes must be a PNG, JPEG or HEIF signature of the declared type (otherwise the object is deleted). Reading uses 10-minute signed GET links with `response-content-disposition: attachment` and the verified `response-content-type`; `X-Content-Type-Options` cannot be set through a signed S3 link, the protection is the verified type, the attachment disposition and the bucket's own origin. Attachments of internal notes are never returned to users or through the email link.
+
+**Smoke after Deploy:** `docker compose logs web | grep '\[support\]'` prints nothing (a line means missing keys); in the Mini App or with `curl` as a signed-in test user `POST /api/support/uploads` with `{"contentType":"image/png","size":<bytes>}` returns `uploadUrl`; a `PUT` of a real PNG to it with the returned `Content-Type` answers 200 (a CORS error in the browser means step 3); creating a ticket with `attachments: [id]` returns the attachment with a `url` that downloads the file. An unattached test upload disappears from the bucket within about an hour.
+
 ## Path B — GHCR (explicit manual alternative)
 
 Use only after immutable-SHA pulls and registry authentication/reachability are verified. Dispatch **Deploy** on `prod` with `deployment_mode=ghcr`. Runner build/push and Git bundle delivery remain source-gated.

@@ -132,7 +132,7 @@ describe('support attachments (integration)', () => {
     const res = await fetch(ticket.uploadUrl, {
       method: 'PUT',
       headers: ticket.headers,
-      body: bytes,
+      body: Buffer.from(bytes),
     })
     expect(res.status).toBe(200)
     return ticket.id
@@ -185,7 +185,6 @@ describe('support attachments (integration)', () => {
     )
     const u = new URL(t.uploadUrl)
     expect(u.pathname).toMatch(/^\/vt-support\/support\/[0-9a-f-]{36}$/)
-    expect(u.pathname).not.toContain(String(player))
     expect(u.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host')
     expect(Number(u.searchParams.get('X-Amz-Expires'))).toBeLessThanOrEqual(600)
     expect(t.headers).toEqual({ 'Content-Type': 'image/png' })

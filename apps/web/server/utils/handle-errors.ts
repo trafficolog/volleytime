@@ -73,6 +73,15 @@ const CODE_STATUS: Record<string, number> = {
   'support.organization_unavailable': 403,
   'support.assignee_invalid': 422,
   'support.link_invalid': 404,
+  // 29.1.3: вложения и контекст
+  'support.attachments_unavailable': 503,
+  'support.attachment_type_unsupported': 422,
+  'support.attachment_too_large': 422,
+  'support.attachments_limit': 422,
+  'support.attachment_invalid': 422,
+  'support.attachment_not_uploaded': 422,
+  'support.attachment_type_mismatch': 422,
+  'support.context_invalid': 422,
   // команда платформы (29.3.1, R-15)
   'platform.staff_not_found': 404,
   'platform.staff_exists': 409,

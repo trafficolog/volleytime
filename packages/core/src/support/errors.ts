@@ -49,3 +49,59 @@ export class SupportLinkInvalidError extends SupportError {
     super('support.link_invalid', 'Ссылка недействительна')
   }
 }
+
+/** Вложения не настроены: нет хранилища (29.1.3) — 503, обращения работают без вложений. */
+export class SupportAttachmentsUnavailableError extends SupportError {
+  constructor() {
+    super('support.attachments_unavailable', 'Вложения сейчас недоступны')
+  }
+}
+
+/** Тип файла не PNG, JPEG или HEIC — отказ до загрузки (422). */
+export class SupportAttachmentTypeUnsupportedError extends SupportError {
+  constructor() {
+    super('support.attachment_type_unsupported', 'Можно приложить только PNG, JPEG или HEIC')
+  }
+}
+
+/** Файл больше 10 МБ — отказ до загрузки (422). */
+export class SupportAttachmentTooLargeError extends SupportError {
+  constructor() {
+    super('support.attachment_too_large', 'Файл больше 10 МБ')
+  }
+}
+
+/** Больше 3 вложений в сообщении или слишком много непривязанных загрузок (422). */
+export class SupportAttachmentsLimitError extends SupportError {
+  constructor() {
+    super('support.attachments_limit', 'Слишком много вложений')
+  }
+}
+
+/** Загрузка чужая, неизвестная, уже привязана или просрочена — одна и та же 422 (IDOR). */
+export class SupportAttachmentInvalidError extends SupportError {
+  constructor() {
+    super('support.attachment_invalid', 'Вложение недоступно, загрузите файл заново')
+  }
+}
+
+/** Объект не загружен в хранилище или его размер не совпал с заявленным (422). */
+export class SupportAttachmentNotUploadedError extends SupportError {
+  constructor() {
+    super('support.attachment_not_uploaded', 'Файл не загружен, попробуйте ещё раз')
+  }
+}
+
+/** Содержимое не совпало с заявленным типом изображения; объект удалён (422). */
+export class SupportAttachmentTypeMismatchError extends SupportError {
+  constructor() {
+    super('support.attachment_type_mismatch', 'Файл не является изображением PNG, JPEG или HEIC')
+  }
+}
+
+/** Событие или абонемент контекста не из вариантов пользователя (422). */
+export class SupportContextInvalidError extends SupportError {
+  constructor() {
+    super('support.context_invalid', 'Событие или абонемент недоступны')
+  }
+}

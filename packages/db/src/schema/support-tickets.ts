@@ -3,6 +3,7 @@ import {
   check,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgSequence,
   pgTable,
@@ -91,6 +92,11 @@ export const supportTickets = pgTable(
     undeliveredAt: timestamp('undelivered_at', { withTimezone: true }),
     undeliveredReason: varchar('undelivered_reason', { length: 32 }),
     lastMessageAt: timestamp('last_message_at', { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Контекст из приложения (29.1.3, P-24): снимок при создании (роль, группа, событие,
+     * абонемент, экран, версия, платформа), не меняется. NULL — обращения до 29.1.3.
+     */
+    context: jsonb('context'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -164,5 +170,47 @@ export const supportTicketLinks = pgTable(
   ],
 )
 
+/**
+ * Вложение обращения (29.1.3, P-24). Файл лежит в приватном бакете (`object_key`), в БД — только
+ * метаданные. Загрузка создаётся непривязанной; привязка к сообщению — после проверки размера и
+ * сигнатуры (обращение, сообщение и момент задаются вместе). Непривязанные удаляет планировщик.
+ */
+export const supportAttachments = pgTable(
+  'support_attachments',
+  {
+    id: serial('id').primaryKey(),
+    objectKey: varchar('object_key', { length: 80 }).notNull(),
+    uploaderUserId: integer('uploader_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    contentType: varchar('content_type', { length: 32 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    ticketId: integer('ticket_id').references(() => supportTickets.id, { onDelete: 'cascade' }),
+    messageId: integer('message_id').references(() => supportTicketMessages.id, {
+      onDelete: 'cascade',
+    }),
+    attachedAt: timestamp('attached_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('support_attachments_object_key_uq').on(t.objectKey),
+    index('support_attachments_message_idx').on(t.messageId),
+    index('support_attachments_pending_idx')
+      .on(t.uploaderUserId, t.createdAt)
+      .where(sql`${t.messageId} IS NULL`),
+    check(
+      'support_attachments_type_chk',
+      sql`${t.contentType} IN ('image/png', 'image/jpeg', 'image/heic')`,
+    ),
+    check('support_attachments_size_chk', sql`${t.sizeBytes} BETWEEN 1 AND 10485760`),
+    check(
+      'support_attachments_link_chk',
+      sql`(${t.ticketId} IS NULL) = (${t.messageId} IS NULL)
+        AND (${t.messageId} IS NULL) = (${t.attachedAt} IS NULL)`,
+    ),
+  ],
+)
+
+export type SupportAttachmentRow = typeof supportAttachments.$inferSelect
 export type SupportTicketRow = typeof supportTickets.$inferSelect
 export type SupportTicketMessageRow = typeof supportTicketMessages.$inferSelect
