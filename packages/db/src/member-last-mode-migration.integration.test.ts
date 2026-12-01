@@ -67,7 +67,7 @@ describe('migration 0055 member last mode (integration)', { timeout: 90_000 }, (
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackMemberLastMode(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
       await runMigrations(url)
       // помощник старой миграции сначала снимает 0055
@@ -93,7 +93,7 @@ describe('migration 0055 member last mode (integration)', { timeout: 90_000 }, (
       ).rejects.toThrow(/organization_members_last_mode_chk/)
       await sql`UPDATE organization_members SET last_mode = 'manage' WHERE id = ${memberId}`
       // откат снимает только запомненный режим, членство остаётся
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      expect(await rollbackMemberLastMode(url)).toBe(TAG)
       const [n] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM organization_members`
       expect(n!.n).toBe(1)
     } finally {
