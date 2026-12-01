@@ -26,6 +26,7 @@ export {
   platformPurchaseRequestsService,
 } from './purchase-requests'
 export { platformStaffService } from './staff'
+export { platformUserMergeService } from './user-merge'
 export {
   PlatformGrantError,
   PlatformStaffError,

@@ -36,7 +36,10 @@ export class PlatformPurchaseRequestError extends OrganizationError {
   }
 }
 
-/** Блокировка и разблокировка пользователя платформы (22.1.4). */
+/**
+ * Пользователь платформы: блокировка и разблокировка (22.1.4), склейка дублей и её отмена (30.4.4).
+ * `details` — безопасные детали ответа (конфликты склейки: причины и id без личных данных).
+ */
 export class PlatformUserError extends OrganizationError {
   constructor(
     code:
@@ -44,8 +47,18 @@ export class PlatformUserError extends OrganizationError {
       | 'platform.user_cannot_block_self'
       | 'platform.user_cannot_block_root'
       | 'platform.user_already_blocked'
-      | 'platform.user_not_blocked',
+      | 'platform.user_not_blocked'
+      | 'platform.user_merge_self'
+      | 'platform.user_merged'
+      | 'platform.user_merge_staff'
+      | 'platform.user_merge_blocked'
+      | 'platform.user_merge_conflict'
+      | 'platform.user_merge_not_found'
+      | 'platform.user_merge_undone'
+      | 'platform.user_merge_expired'
+      | 'platform.user_merge_not_last',
     message: string,
+    readonly details?: Record<string, unknown>,
   ) {
     super(code, message)
     this.name = 'PlatformUserError'

@@ -16,6 +16,19 @@ export async function truncateAll(): Promise<void> {
 }
 
 /**
+ * Удаляет всех пользователей вместе со склейками (30.4.4): FK `user_merges` → `users` — RESTRICT
+ * (решение владельца 2026-12-01), поэтому `DELETE FROM users` при склейках отклоняется. Только для
+ * тестов.
+ */
+export async function deleteUsersAndMerges(): Promise<void> {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('deleteUsersAndMerges is test-only and forbidden in production')
+  }
+  await db.execute(sql`DELETE FROM user_merges`)
+  await db.execute(sql`DELETE FROM users`)
+}
+
+/**
  * Удаляет все строки настроек платформы и их записи аудита (22.3.1): `truncateAll` и `DELETE FROM
  * users` их не трогают, а оставшийся лимит повлиял бы на соседние тесты. Только для тестов.
  */

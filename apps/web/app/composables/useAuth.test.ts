@@ -20,6 +20,8 @@ const existingUser: User = {
   quietHoursStart: null,
   quietHoursEnd: null,
   botBlockedAt: null,
+  mergedIntoUserId: null,
+  mergedAt: null,
   createdAt: new Date('2026-09-25T00:00:00Z'),
   updatedAt: new Date('2026-09-25T00:00:00Z'),
 }

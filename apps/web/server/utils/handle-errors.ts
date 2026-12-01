@@ -56,6 +56,16 @@ const CODE_STATUS: Record<string, number> = {
   'platform.user_cannot_block_root': 422,
   'platform.user_already_blocked': 409,
   'platform.user_not_blocked': 409,
+  // склейка дублей пользователей (30.4.4, R-11)
+  'platform.user_merge_self': 422,
+  'platform.user_merged': 409,
+  'platform.user_merge_staff': 409,
+  'platform.user_merge_blocked': 409,
+  'platform.user_merge_conflict': 409,
+  'platform.user_merge_not_found': 404,
+  'platform.user_merge_undone': 409,
+  'platform.user_merge_expired': 409,
+  'platform.user_merge_not_last': 409,
   // обращения в поддержку (29.1.1, P-22)
   'support.ticket_not_found': 404,
   'support.ticket_closed': 409,
