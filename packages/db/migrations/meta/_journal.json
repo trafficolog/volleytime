@@ -407,6 +407,13 @@
       "when": 1796133376880,
       "tag": "0057_support_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1796156504321,
+      "tag": "0058_kb_articles",
+      "breakpoints": true
     }
   ]
 }

@@ -33,6 +33,7 @@ export {
 } from './group-page/public'
 export * from './group-page/moderation'
 export * from './group-page/address'
+export * from './kb'
 export * from './support'
 export {
   quoteEventPrice,

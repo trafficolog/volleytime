@@ -26,11 +26,23 @@ async function columnApplied(url: string, table: string, column: string): Promis
 }
 
 /**
- * Откат 0057 (29.1.3) отказывает, пока есть вложения или контекст обращений; тесты старых миграций
- * работают на базах без них. Помощник откатывает 0057 и возвращает тег; следующая миграция
+ * Откат 0058 (29.4.1) отказывает, пока есть разделы или статьи базы знаний; тесты старых миграций
+ * работают на базах без них. Помощник откатывает 0058 и возвращает тег; следующая миграция
  * добавляет свой шаг сюда.
  */
+export async function rollbackKbArticles(url: string): Promise<string> {
+  const tag = await rollbackLastMigration(url)
+  if (tag !== '0058_kb_articles') throw new Error(`expected 0058 to roll back first, got ${tag}`)
+  return tag
+}
+
+/**
+ * Откат 0057 (29.1.3) отказывает, пока есть вложения или контекст обращений; тесты старых миграций
+ * работают на базах без них. Помощник откатывает 0057 и возвращает тег.
+ */
 export async function rollbackSupportAttachments(url: string): Promise<string> {
+  // 29.4.1: новая миграция откатывается первой; повторный вызов после отказа 0057 её уже не найдёт
+  if (await tableApplied(url, 'kb_articles')) await rollbackKbArticles(url)
   const tag = await rollbackLastMigration(url)
   if (tag !== '0057_support_attachments')
     throw new Error(`expected 0057 to roll back first, got ${tag}`)
