@@ -4,7 +4,11 @@ import postgres from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { runMigrations } from './migrate'
-import { rollbackSupportAttachments, rollbackUserMerges } from './migration-test-helpers'
+import {
+  rollbackKbArticles,
+  rollbackSupportAttachments,
+  rollbackUserMerges,
+} from './migration-test-helpers'
 import { rollbackLastMigration } from './rollback'
 
 const TAG = '0057_support_attachments'
@@ -72,7 +76,8 @@ describe('migration 0057 support attachments (integration)', { timeout: 90_000 }
       expect(await applied(sql)).toBe(false)
       await runMigrations(url)
       expect(await applied(sql)).toBe(true)
-      expect(await rollbackLastMigration(url)).toBe(TAG)
+      // 29.4.1: новая миграция откатывается первой
+      expect(await rollbackSupportAttachments(url)).toBe(TAG)
       expect(await rollbackLastMigration(url)).toBe(PREVIOUS)
       await runMigrations(url)
       // помощник старой миграции сначала снимает 0057
@@ -129,6 +134,8 @@ describe('migration 0057 support attachments (integration)', { timeout: 90_000 }
     const { url, sql } = await scratchDb()
     try {
       await runMigrations(url)
+      // 29.4.1: новая миграция откатывается первой
+      await rollbackKbArticles(url)
       const f = await ticketFixture(sql, 'sa-refuse')
       await upload(sql, 'support/r', f.userId, 'image/png', 100)
       await expect(rollbackLastMigration(url)).rejects.toThrow(/rollback 0057 refused/)
