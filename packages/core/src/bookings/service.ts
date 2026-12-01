@@ -19,6 +19,8 @@ import {
   waitlistOffers,
   type Booking,
   type Event,
+  type PlayerLevelCode,
+  type PlayerPositionCode,
 } from '@volley-time/db'
 
 import { AUDIT_ACTIONS } from '../audit/actions'
@@ -117,6 +119,9 @@ export interface EventBookingRow {
   attendance: RosterAttendance
   /** Можно ли отметить посещение (тот же предикат, что у PATCH …/attendance); без денег. */
   markable: boolean
+  /** Уровень и амплуа игрока в этой группе (30.2.3, M-26): не деньги, есть и у строки тренера. */
+  level: PlayerLevelCode | null
+  position: PlayerPositionCode | null
   user: { id: number; name: string | null; telegramUsername: string | null; image: string | null }
 }
 
@@ -139,6 +144,8 @@ export interface CoachRosterRow {
   attendance: RosterAttendance
   /** Отмечаемость — не деньги: «пока нельзя отметить» без причины и без статуса оплаты. */
   markable: boolean
+  level: EventBookingRow['level']
+  position: EventBookingRow['position']
   user: EventBookingRow['user']
 }
 
@@ -152,6 +159,8 @@ export function toCoachRosterRow(row: EventBookingRow): CoachRosterRow {
     bookedAt: row.bookedAt,
     attendance: row.attendance,
     markable: row.markable,
+    level: row.level,
+    position: row.position,
     user: row.user,
   }
 }
@@ -742,6 +751,28 @@ export const bookingService = {
         ),
       )
     const offerByBooking = new Map(offers.map((o) => [o.bookingId, o]))
+    // уровень и амплуа — только из членства в этой группе (30.2.3)
+    const memberInfo = new Map(
+      (rows.length === 0
+        ? []
+        : await getDb(ctx)
+            .select({
+              userId: organizationMembers.userId,
+              level: organizationMembers.level,
+              position: organizationMembers.position,
+            })
+            .from(organizationMembers)
+            .where(
+              and(
+                eq(organizationMembers.organizationId, orgId),
+                inArray(
+                  organizationMembers.userId,
+                  rows.map((r) => r.userId),
+                ),
+              ),
+            )
+      ).map((m) => [m.userId, m] as const),
+    )
     return rows.map(
       ({
         userId,
@@ -769,6 +800,8 @@ export const bookingService = {
             markedAt: attendanceMarkedAt,
           },
           markable: isAttendanceMarkable({ status: b.status, paymentStatus }, event.priceMode),
+          level: memberInfo.get(userId)?.level ?? null,
+          position: memberInfo.get(userId)?.position ?? null,
           user: { id: userId, name, telegramUsername, image },
         }
       },
