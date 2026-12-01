@@ -18,6 +18,7 @@ const ROLES: Record<string, { userId: number; role: string; policies: string[] }
       'overview',
       'organizations',
       'users',
+      'support',
       'balance',
       'subscriptions',
       'groupPages',
@@ -29,7 +30,7 @@ const ROLES: Record<string, { userId: number; role: string; policies: string[] }
   support: {
     userId: 3,
     role: 'support',
-    policies: policiesOf('overview', 'organizations', 'users', 'groupPages', 'audit'),
+    policies: policiesOf('overview', 'organizations', 'users', 'support', 'groupPages', 'audit'),
   },
   analyst: {
     userId: 6,
@@ -83,6 +84,7 @@ describe('layout root: menu by role (29.3.1, R-15)', () => {
       'Обзор платформы',
       'Организации',
       'Пользователи',
+      'Поддержка',
       'Баланс и тарифы',
       'Подписки и выплаты',
       'Страницы групп',
@@ -101,6 +103,7 @@ describe('layout root: menu by role (29.3.1, R-15)', () => {
       'Обзор платформы',
       'Организации',
       'Пользователи',
+      'Поддержка',
       'Страницы групп',
       'Аналитика функций',
       'Аудит',
@@ -132,6 +135,6 @@ describe('layout root: menu by role (29.3.1, R-15)', () => {
     me = null
     pending = false
     const w = await render()
-    expect(links(w)).toHaveLength(9)
+    expect(links(w)).toHaveLength(10)
   })
 })

@@ -45,6 +45,7 @@ describe('rootNavItems', () => {
       'overview',
       'organizations',
       'users',
+      'support',
       'billing',
       'payments',
       'pages',
@@ -55,10 +56,16 @@ describe('rootNavItems', () => {
     expect(items.find((i) => i.key === 'billing')!.to).toBe('/root/billing')
     expect(items.find((i) => i.key === 'organizations')!.to).toBe('/root/organizations')
     expect(items.find((i) => i.key === 'users')!.to).toBe('/root/users')
+    expect(items.find((i) => i.key === 'support')).toMatchObject({
+      label: 'Поддержка',
+      to: '/root/support',
+      policy: 'support',
+    })
     expect(items.map((i) => i.key)).toEqual([
       'overview',
       'organizations',
       'users',
+      'support',
       'billing',
       'payments',
       'pages',
@@ -178,10 +185,15 @@ describe('rootNavItemsFor (R-15: menu by role)', () => {
   it.each([
     ['finance', ['overview', 'organizations', 'billing', 'payments', 'features', 'audit']],
     ['moderator', ['overview', 'organizations', 'users', 'pages', 'features', 'audit']],
-    ['support', ['overview', 'organizations', 'users', 'pages', 'features', 'audit']],
+    ['support', ['overview', 'organizations', 'users', 'support', 'pages', 'features', 'audit']],
     ['analyst', ['overview', 'organizations', 'billing', 'payments', 'features']],
   ] as const)('%s sees only the sections of its policies', (role, expected) => {
     expect(keys(role)).toEqual(expected)
+  })
+
+  it('opens the support queue only to Owner, Admin and Support (R-12)', () => {
+    for (const role of PLATFORM_ROLES)
+      expect(keys(role).includes('support')).toBe(['owner', 'admin', 'support'].includes(role))
   })
 
   it('hides money and settings from moderation and support; everyone keeps the overview', () => {
