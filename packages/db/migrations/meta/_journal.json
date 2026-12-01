@@ -400,6 +400,13 @@
       "when": 1796115812641,
       "tag": "0056_user_merges",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1796133376880,
+      "tag": "0057_support_attachments",
+      "breakpoints": true
     }
   ]
 }

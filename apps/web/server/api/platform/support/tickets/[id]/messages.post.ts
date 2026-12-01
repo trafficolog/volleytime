@@ -22,6 +22,12 @@ defineRouteMeta({
               kind: { type: 'string', enum: ['support', 'internal'] },
               body: { type: 'string' },
               clientKey: { type: 'string' },
+              attachments: {
+                type: 'array',
+                maxItems: 3,
+                items: { type: 'integer' },
+                description: 'id своих загрузок из POST /api/support/uploads (29.1.3)',
+              },
             },
           },
         },
@@ -33,7 +39,12 @@ defineRouteMeta({
       403: { description: 'Нет доступа к разделу (forbidden.root_only / forbidden.platform_role)' },
       404: { description: 'Обращение не найдено (support.ticket_not_found)' },
       409: { description: 'Обращение решено (support.ticket_solved)' },
-      422: { description: 'Неверный запрос (validation_failed)' },
+      422: {
+        description:
+          'Неверный запрос (validation_failed); вложения (29.1.3): support.attachment_invalid, ' +
+          'support.attachment_not_uploaded, support.attachment_type_mismatch, support.attachments_limit',
+      },
+      503: { description: 'Вложения не настроены (support.attachments_unavailable)' },
     },
   },
 })

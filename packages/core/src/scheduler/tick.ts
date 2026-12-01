@@ -4,6 +4,7 @@ import { closeDueEvents, type CloseSummary } from '../events/auto-close'
 import { purgeExpiredFeatureEvents } from '../feature-analytics/service'
 import { ownershipTransferService } from '../organization-lifecycle/service'
 import { autoBookOpenSeriesDates } from '../series/auto-booking'
+import { cleanupSupportUploads } from '../support/attachments'
 import { runSupportAutoClose } from '../support/service'
 
 import { enqueueBookingOpened, enqueueReminders } from './event-notifications'
@@ -76,6 +77,10 @@ export async function runSchedulerTick(
   // автозакрытие обращений (29.1.1): отметка предупреждения за сутки и «решено» после 3 дней
   await step('support.autoclose', async () => {
     await runSupportAutoClose(now)
+  })
+  // непривязанные загрузки вложений старше часа (29.1.3): объект в бакете, затем строка
+  await step('support.uploads_cleanup', async () => {
+    await cleanupSupportUploads(now)
   })
   if (opts.deliver !== false)
     await step('notify.deliver', async () => {

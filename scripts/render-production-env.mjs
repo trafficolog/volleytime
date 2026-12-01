@@ -34,6 +34,20 @@ const OPTIONAL = [
   'SMTP_FROM_ADDRESS',
   'SMTP_FROM_NAME',
   'SMTP_REPLY_TO',
+  // Support attachments bucket (29.1.3): all secrets; the full set or none.
+  'SUPPORT_S3_ENDPOINT',
+  'SUPPORT_S3_REGION',
+  'SUPPORT_S3_BUCKET',
+  'SUPPORT_S3_ACCESS_KEY_ID',
+  'SUPPORT_S3_SECRET_ACCESS_KEY',
+]
+
+const SUPPORT_S3 = [
+  'SUPPORT_S3_ENDPOINT',
+  'SUPPORT_S3_REGION',
+  'SUPPORT_S3_BUCKET',
+  'SUPPORT_S3_ACCESS_KEY_ID',
+  'SUPPORT_S3_SECRET_ACCESS_KEY',
 ]
 
 const SMTP_REQUIRED = [
@@ -111,6 +125,30 @@ if (emailDriver === 'smtp') {
   if (valueOf('SMTP_PASSWORD').includes('$')) {
     // Compose interpolates $ in env_file values; the password would be silently altered.
     console.error('[prod-env] SMTP_PASSWORD must not contain $ (Compose env_file interpolation)')
+    process.exit(1)
+  }
+}
+
+// Support attachments (29.1.3): none of the keys keeps attachments off; a partial set is a
+// mistake and fails before writing. Only key names are printed, never values.
+const supportS3Set = SUPPORT_S3.filter((key) => valueOf(key).trim() !== '')
+if (supportS3Set.length > 0 && supportS3Set.length < SUPPORT_S3.length) {
+  const missingS3 = SUPPORT_S3.filter((key) => !supportS3Set.includes(key))
+  console.error(
+    `[prod-env] support attachments storage is incomplete, missing: ${missingS3.join(', ')}`,
+  )
+  process.exit(1)
+}
+if (supportS3Set.length > 0) {
+  if (!/^https?:\/\/[^/\s]+\/?$/.test(valueOf('SUPPORT_S3_ENDPOINT').trim())) {
+    console.error('[prod-env] SUPPORT_S3_ENDPOINT must be an http(s) origin without a path')
+    process.exit(1)
+  }
+  if (valueOf('SUPPORT_S3_SECRET_ACCESS_KEY').includes('$')) {
+    // Compose interpolates $ in env_file values; the key would be silently altered.
+    console.error(
+      '[prod-env] SUPPORT_S3_SECRET_ACCESS_KEY must not contain $ (Compose env_file interpolation)',
+    )
     process.exit(1)
   }
 }

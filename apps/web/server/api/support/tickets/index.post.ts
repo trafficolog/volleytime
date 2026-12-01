@@ -23,6 +23,26 @@ defineRouteMeta({
               channel: { type: 'string', enum: ['mini_app', 'cabinet', 'bot', 'help_site'] },
               organizationId: { type: 'integer' },
               clientKey: { type: 'string' },
+              attachments: {
+                type: 'array',
+                maxItems: 3,
+                items: { type: 'integer' },
+                description: 'id своих загрузок из POST /api/support/uploads (29.1.3)',
+              },
+              context: {
+                type: 'object',
+                description:
+                  'Контекст из приложения (29.1.3): eventId и subscriptionId — из GET ' +
+                  '/api/support/context, screen, appVersion, platform (telegram | browser). Роль и ' +
+                  'группа — с сервера; снимок не меняется (support.context_invalid — 422).',
+                properties: {
+                  eventId: { type: 'integer' },
+                  subscriptionId: { type: 'integer' },
+                  screen: { type: 'string' },
+                  appVersion: { type: 'string' },
+                  platform: { type: 'string', enum: ['telegram', 'browser'] },
+                },
+              },
             },
           },
         },
@@ -32,7 +52,12 @@ defineRouteMeta({
       200: { description: 'SupportTicketDetail (без внутренних заметок)' },
       401: { description: 'Нет сессии' },
       403: { description: 'Группа недоступна (support.organization_unavailable)' },
-      422: { description: 'Неверный запрос (validation_failed)' },
+      422: {
+        description:
+          'Неверный запрос (validation_failed); вложения (29.1.3): support.attachment_invalid, ' +
+          'support.attachment_not_uploaded, support.attachment_type_mismatch, support.attachments_limit',
+      },
+      503: { description: 'Вложения не настроены (support.attachments_unavailable)' },
     },
   },
 })

@@ -41,6 +41,7 @@ import {
   type SupportAuthorRole,
   type SupportMessageKind,
   type SupportMessageView,
+  type SupportTicketContext,
   type SupportTicketDetail,
   type SupportTicketList,
   type SupportTicketStatus,
@@ -57,6 +58,15 @@ import { normalizeRole } from '../permissions/policies'
 import { assertRootAdmin } from '../permissions/root'
 import { getDb, inTransaction, systemContext, type ServiceContext } from '../shared/context'
 
+import {
+  AttachmentIds,
+  ContextInput,
+  attachmentIds,
+  attachmentViews,
+  buildSupportContext,
+  claimUploads,
+  verifyUploads,
+} from './attachments'
 import { SUPPORT_TOKEN_RE, hashSupportToken } from './delivery'
 import {
   SupportAssigneeInvalidError,
@@ -100,10 +110,16 @@ const CreateInput = z
     channel: z.enum(SUPPORT_TICKET_CHANNELS),
     organizationId: z.number().int().positive().max(INT4_MAX).nullable().optional(),
     clientKey: ClientKey,
+    /** Загрузки автора (29.1.3): до 3, проверяются до привязки. */
+    attachments: AttachmentIds,
+    /** Контекст из приложения (29.1.3): экран, версия, платформа, событие, абонемент. */
+    context: ContextInput,
   })
   .strict()
 
-const MessageInput = z.object({ body: Body, clientKey: ClientKey }).strict()
+const MessageInput = z
+  .object({ body: Body, clientKey: ClientKey, attachments: AttachmentIds })
+  .strict()
 
 const ListQuery = z.object({
   mine: z.string().optional(),
@@ -111,7 +127,12 @@ const ListQuery = z.object({
 })
 
 const ReplyInput = z
-  .object({ kind: z.enum(['support', 'internal']), body: Body, clientKey: ClientKey })
+  .object({
+    kind: z.enum(['support', 'internal']),
+    body: Body,
+    clientKey: ClientKey,
+    attachments: AttachmentIds,
+  })
   .strict()
 
 const UpdateInput = z
@@ -286,6 +307,11 @@ async function loadMessages(
         : eq(supportTicketMessages.ticketId, ticketId),
     )
     .orderBy(asc(supportTicketMessages.id))
+  // вложения — только у сообщений, видимых этой аудитории (внутренние заметки пользователю нет)
+  const files = await attachmentViews(
+    db,
+    rows.map(({ m }) => m.id),
+  )
   return rows.map(({ m, name }) => ({
     id: m.id,
     kind: m.kind,
@@ -295,8 +321,34 @@ async function loadMessages(
       m.authorUserId !== null && (audience === 'staff' || m.kind === 'user')
         ? { id: m.authorUserId, name: displayName(name) }
         : null,
+    attachments: files.get(m.id) ?? [],
     createdAt: m.createdAt.toISOString(),
   }))
+}
+
+/** Повтор сообщения с тем же `clientKey`: вложения уже привязаны, проверка не нужна. */
+async function repeatedMessage(db: DbOrTx, ticketId: number, clientKey: string | undefined) {
+  if (!Number.isInteger(ticketId) || ticketId <= 0 || ticketId > INT4_MAX) return false
+  return existingMessage(db, ticketId, clientKey)
+}
+
+/** Повторная отправка формы с тем же `clientKey` не проверяет вложения второй раз. */
+async function ticketByClientKey(db: DbOrTx, userId: number, clientKey: string | undefined) {
+  if (!clientKey) return null
+  const [t] = await db
+    .select({ id: supportTickets.id })
+    .from(supportTickets)
+    .where(and(eq(supportTickets.authorUserId, userId), eq(supportTickets.clientKey, clientKey)))
+  return t ?? null
+}
+
+/**
+ * Контекст обращения (29.1.3) видит автор (и по ссылке из письма, `viewerId === null`) и команда;
+ * владелец группы — нет: в контексте события и абонементы автора.
+ */
+function userContext(t: SupportTicketRow, viewerId: number | null): SupportTicketContext | null {
+  const visible = viewerId === null || t.authorUserId === viewerId
+  return visible ? ((t.context as SupportTicketContext | null) ?? null) : null
 }
 
 async function userDetail(
@@ -307,7 +359,11 @@ async function userDetail(
 ): Promise<SupportTicketDetail> {
   const [row] = await loadTickets(db, eq(supportTickets.id, id))
   if (!row) throw new SupportTicketNotFoundError()
-  return { ...userView(row, viewerId, now), messages: await loadMessages(db, id, 'user') }
+  return {
+    ...userView(row, viewerId, now),
+    context: userContext(row.t, viewerId),
+    messages: await loadMessages(db, id, 'user'),
+  }
 }
 
 async function staffDetail(
@@ -318,7 +374,11 @@ async function staffDetail(
   validId(id)
   const [row] = await loadTickets(db, eq(supportTickets.id, id))
   if (!row) throw new SupportTicketNotFoundError()
-  return { ...platformRow(row, now), messages: await loadMessages(db, id, 'staff') }
+  return {
+    ...platformRow(row, now),
+    context: (row.t.context as SupportTicketContext | null) ?? null,
+    messages: await loadMessages(db, id, 'staff'),
+  }
 }
 
 async function recordStatus(
@@ -374,29 +434,25 @@ export const supportService = {
   ): Promise<SupportTicketDetail> {
     const data = CreateInput.parse(input ?? {})
     const now = opts.now ?? new Date()
+    const files = attachmentIds(data.attachments)
+    if (files.length > 0 && !(await ticketByClientKey(getDb(ctx), ctx.userId, data.clientKey)))
+      await verifyUploads(ctx.userId, files, now)
     return inTransaction(ctx, async (tx) => {
       const db = getDb(tx)
       const byKey = async () => {
-        if (!data.clientKey) return null
-        const [t] = await db
-          .select({ id: supportTickets.id })
-          .from(supportTickets)
-          .where(
-            and(
-              eq(supportTickets.authorUserId, ctx.userId),
-              eq(supportTickets.clientKey, data.clientKey),
-            ),
-          )
+        const t = await ticketByClientKey(db, ctx.userId, data.clientKey)
         return t ? userDetail(db, t.id, ctx.userId, now) : null
       }
       const repeated = await byKey()
       if (repeated) return repeated
       let authorRole: SupportAuthorRole = 'player'
+      let organization: { id: number; name: string } | null = null
       const organizationId = data.organizationId ?? null
       if (organizationId !== null) {
         const [m] = await db
-          .select({ role: organizationMembers.role })
+          .select({ role: organizationMembers.role, name: organizations.name })
           .from(organizationMembers)
+          .innerJoin(organizations, eq(organizations.id, organizationMembers.organizationId))
           .where(
             and(
               eq(organizationMembers.organizationId, organizationId),
@@ -406,7 +462,15 @@ export const supportService = {
           )
         if (!m) throw new SupportOrganizationUnavailableError()
         authorRole = normalizeRole(m.role) as SupportAuthorRole
+        organization = { id: organizationId, name: m.name }
       }
+      const context = await buildSupportContext(
+        db,
+        ctx.userId,
+        data.context,
+        { role: authorRole, organization },
+        now,
+      )
       const [t] = await db
         .insert(supportTickets)
         .values({
@@ -416,6 +480,7 @@ export const supportService = {
           topic: data.topic,
           channel: data.channel,
           clientKey: data.clientKey ?? null,
+          context,
           firstResponseDueAt: addSupportHours(now, SUPPORT_FIRST_RESPONSE_HOURS),
           lastMessageAt: now,
           createdAt: now,
@@ -429,13 +494,17 @@ export const supportService = {
         if (again) return again
         throw new SupportTicketNotFoundError()
       }
-      await db.insert(supportTicketMessages).values({
-        ticketId: t.id,
-        kind: 'user',
-        authorUserId: ctx.userId,
-        body: data.body,
-        createdAt: now,
-      })
+      const [first] = await db
+        .insert(supportTicketMessages)
+        .values({
+          ticketId: t.id,
+          kind: 'user',
+          authorUserId: ctx.userId,
+          body: data.body,
+          createdAt: now,
+        })
+        .returning({ id: supportTicketMessages.id })
+      await claimUploads(db, ctx.userId, files, { ticketId: t.id, messageId: first!.id }, now)
       await notifySupportAuthor(db, t, 'support_ticket_received', 'created', now)
       await notifySupportTeam(db, t, 'support_staff_new_ticket', 'created', now)
       await auditService.record(tx, {
@@ -491,7 +560,11 @@ export const supportService = {
       row.t.authorUserId === ctx.userId ||
       (row.t.organizationId !== null && (await isActiveOwner(db, ctx.userId, row.t.organizationId)))
     if (!visible) throw new SupportTicketNotFoundError()
-    return { ...userView(row, ctx.userId, now), messages: await loadMessages(db, id, 'user') }
+    return {
+      ...userView(row, ctx.userId, now),
+      context: userContext(row.t, ctx.userId),
+      messages: await loadMessages(db, id, 'user'),
+    }
   },
 
   /**
@@ -506,6 +579,9 @@ export const supportService = {
   ): Promise<SupportTicketDetail> {
     const data = MessageInput.parse(input ?? {})
     const now = opts.now ?? new Date()
+    const files = attachmentIds(data.attachments)
+    if (files.length > 0 && !(await repeatedMessage(getDb(ctx), id, data.clientKey)))
+      await verifyUploads(ctx.userId, files, now)
     return inTransaction(ctx, async (tx) => {
       const db = getDb(tx)
       const t = await lockTicket(db, id, ctx.userId)
@@ -523,6 +599,7 @@ export const supportService = {
           createdAt: now,
         })
         .returning({ id: supportTicketMessages.id })
+      await claimUploads(db, ctx.userId, files, { ticketId: t.id, messageId: m!.id }, now)
       await notifySupportTeam(db, t, 'support_staff_user_reply', `message:${m!.id}`, now)
       const next: SupportTicketStatus =
         t.status === 'solved' || t.status === 'answered' ? 'in_progress' : t.status
@@ -687,6 +764,9 @@ export const platformSupportService = {
     await assertRootAdmin(ctx, 'support')
     const data = ReplyInput.parse(input ?? {})
     const now = opts.now ?? new Date()
+    const files = attachmentIds(data.attachments)
+    if (files.length > 0 && !(await repeatedMessage(getDb(ctx), id, data.clientKey)))
+      await verifyUploads(ctx.userId, files, now)
     return inTransaction(ctx, async (tx) => {
       const db = getDb(tx)
       const t = await lockTicket(db, id)
@@ -705,6 +785,7 @@ export const platformSupportService = {
           createdAt: now,
         })
         .returning({ id: supportTicketMessages.id })
+      await claimUploads(db, ctx.userId, files, { ticketId: t.id, messageId: m!.id }, now)
       if (data.kind === 'support') {
         await notifySupportAuthor(db, t, 'support_reply', `message:${m!.id}`, now, {
           messageId: m!.id,
