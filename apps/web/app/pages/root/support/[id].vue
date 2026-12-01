@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {
-  PLATFORM_POLICIES,
   SUPPORT_MESSAGE_MAX,
-  type PlatformStaffList,
+  type PlatformSupportAssigneeList,
   type PlatformSupportTicketDetail,
   type PlatformSupportTicketList,
   type PlatformSupportTicketRow,
+  type SupportContextPlatform,
+  type SupportTicketContext,
   type SupportTicketStatus,
 } from '@volley-time/shared'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -37,6 +38,7 @@ const { data: me } = usePlatformStaffMe()
 const canWrite = computed(() => can('support'))
 
 const route = useRoute()
+const ASSIGNEES_API = '/api/platform/support/assignees'
 const api = computed(() => `/api/platform/support/tickets/${String(route.params.id)}`)
 
 const ticket = ref<PlatformSupportTicketDetail | null>(null)
@@ -107,33 +109,30 @@ const pastList = computed(() =>
   ticket.value && past.value ? pastTickets(past.value, ticket.value) : [],
 )
 
-// Передать можно члену команды с доступом к поддержке. Список команды отдаёт API только Owner
-// (политика `team`), остальным остаётся «Взять в работу» себе.
-const staff = ref<PlatformStaffList | null>(null)
-async function loadStaff() {
+// Передать можно активному члену команды с доступом к поддержке: список отдаёт API Owner, Admin и
+// Support (29.3.6), без контактов и ролей.
+const assignees = ref<PlatformSupportAssigneeList['items'] | null>(null)
+async function loadAssignees() {
   try {
-    staff.value = await $fetch<PlatformStaffList>('/api/platform/staff')
+    assignees.value = (await $fetch<PlatformSupportAssigneeList>(ASSIGNEES_API)).items
   } catch {
-    staff.value = null
+    assignees.value = null
   }
 }
 onMounted(() => {
   void loadPast()
 })
 watch(
-  () => can('team'),
+  canWrite,
   (ok) => {
-    if (ok && !staff.value) void loadStaff()
+    if (ok && !assignees.value) void loadAssignees()
   },
   { immediate: true },
 )
 const assigneeOptions = computed(() => {
   const t = ticket.value
-  if (!t || !staff.value) return []
-  const allowed = new Set<string>(PLATFORM_POLICIES.support)
-  const list = staff.value.members
-    .filter((m) => allowed.has(m.role))
-    .map((m) => ({ id: m.userId, name: m.name }))
+  if (!t || !assignees.value) return []
+  const list = [...assignees.value]
   if (t.assignee && !list.some((m) => m.id === t.assignee!.id)) list.push(t.assignee)
   return list
 })
@@ -261,6 +260,21 @@ async function sendMessage() {
     busy.value = false
   }
 }
+
+// Контекст из приложения (29.1.3): снимок при создании; у прежних обращений его нет
+function contextRows(c: SupportTicketContext) {
+  return {
+    platform: c.platform ? PLATFORM_LABEL[c.platform] : null,
+    event: c.event ? `${c.event.title} · ${messageTime(c.event.startsAt)}` : null,
+    subscription: c.subscription ? `${c.subscription.planName} · ${c.subscription.status}` : null,
+    screen: c.screen,
+  }
+}
+const PLATFORM_LABEL: Record<SupportContextPlatform, string> = {
+  telegram: 'Telegram',
+  browser: 'Браузер',
+}
+const canOrgLink = computed(() => can('organizations'))
 
 const sideRows = computed(() => {
   const t = ticket.value
@@ -546,6 +560,48 @@ const sideRows = computed(() => {
               </dd>
               <dt>Роль</dt>
               <dd>{{ roleLabel(ticket.authorRole) }}</dd>
+            </dl>
+          </section>
+
+          <section
+            class="vt-card vt-tk-card"
+            data-testid="ticket-app-context"
+            aria-labelledby="tk-h-app"
+          >
+            <h2 id="tk-h-app" class="vt-cap">Контекст из приложения</h2>
+            <p v-if="!ticket.context" class="vt-mod-muted" data-testid="app-context-empty">
+              Контекст не передан: обращение создано до его появления или из канала без экрана.
+            </p>
+            <dl v-else class="vt-tk-dl">
+              <dt>Группа</dt>
+              <dd>
+                <template v-if="!ticket.context.organization">—</template>
+                <NuxtLink
+                  v-else-if="canOrgLink"
+                  :to="`/root/organizations/${ticket.context.organization.id}`"
+                  class="vt-mod-link"
+                  >{{ ticket.context.organization.name }}</NuxtLink
+                >
+                <template v-else>{{ ticket.context.organization.name }}</template>
+              </dd>
+              <dt>Событие</dt>
+              <dd data-testid="ctx-event">{{ contextRows(ticket.context).event ?? '—' }}</dd>
+              <dt>Абонемент</dt>
+              <dd data-testid="ctx-subscription">
+                {{ contextRows(ticket.context).subscription ?? '—' }}
+              </dd>
+              <dt>Экран</dt>
+              <dd class="vt-code" data-testid="ctx-screen">
+                {{ contextRows(ticket.context).screen ?? '—' }}
+              </dd>
+              <dt>Версия</dt>
+              <dd class="vt-code" data-testid="ctx-version">
+                {{ ticket.context.appVersion ?? '—' }}
+              </dd>
+              <dt>Платформа</dt>
+              <dd data-testid="ctx-platform">{{ contextRows(ticket.context).platform ?? '—' }}</dd>
+              <dt>Снято</dt>
+              <dd>{{ messageTime(ticket.context.capturedAt) }}</dd>
             </dl>
           </section>
 

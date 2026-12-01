@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type {
-  PlatformStaffList,
+  PlatformSupportAssigneeList,
+  SupportTicketContext,
   PlatformSupportTicketDetail,
   PlatformSupportTicketList,
   PlatformSupportTicketRow,
@@ -17,7 +18,7 @@ import { stubPlatformStaff, staffMe, type StaffState } from '~/test-support/plat
 
 const TICKET_API = '/api/platform/support/tickets/7'
 const QUEUE_API = '/api/platform/support/tickets'
-const STAFF_API = '/api/platform/staff'
+const ASSIGNEES_API = '/api/platform/support/assignees'
 const NOW = Date.parse('2026-12-01T12:00:00.000Z')
 const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString()
 const ME = staffMe('support').userId
@@ -117,24 +118,11 @@ const PAST_OTHER_AUTHOR = listRow(3, {
   author: { id: 101, name: 'Другой', email: null, telegramUsername: null },
 })
 
-function member(userId: number, name: string, role: PlatformStaffList['members'][number]['role']) {
-  return {
-    userId,
-    name,
-    email: null,
-    telegramUsername: null,
-    role,
-    invitedBy: null,
-    createdAt: iso(1),
-  }
-}
-const STAFF: PlatformStaffList = {
-  members: [
-    member(1, 'Владелец', 'owner'),
-    member(55, 'Анна', 'support'),
-    member(56, 'Сергей', 'admin'),
-    member(57, 'Модератор Марк', 'moderator'),
-    member(58, 'Аналитик Ада', 'analyst'),
+const ASSIGNEES: PlatformSupportAssigneeList = {
+  items: [
+    { id: 1, name: 'Владелец' },
+    { id: 55, name: 'Анна' },
+    { id: 56, name: 'Сергей' },
   ],
 }
 
@@ -164,7 +152,7 @@ beforeEach(() => {
     [`GET ${TICKET_API}`]: () => current,
     [`GET ${QUEUE_API}`]: () =>
       ({ items: [listRow(7), PAST_SOLVED, PAST_OTHER_AUTHOR] }) as PlatformSupportTicketList,
-    [`GET ${STAFF_API}`]: () => STAFF,
+    [`GET ${ASSIGNEES_API}`]: () => ASSIGNEES,
   }
   apiFetch.mockImplementation(async (url: string, init?: Init) => {
     const handler = handlers[`${init?.method ?? 'GET'} ${url}`]
@@ -561,7 +549,7 @@ describe('root «Поддержка»: карточка обращения (29.3
       await flushPromises()
       expect(bodyOf(calls('PATCH', TICKET_API)[0]!)).toEqual({ assigneeUserId: ME })
       expect(w.find('[data-testid="take"]').exists()).toBe(false)
-      expect(w.get('[data-testid="ticket-side"]').text()).toContain('Я')
+      expect(selectValue(w, 'assignee-select')).toBe(String(ME))
     })
 
     it('«Решено» closes the ticket and disappears once solved', async () => {
@@ -574,27 +562,46 @@ describe('root «Поддержка»: карточка обращения (29.3
       expect(w.find('[data-testid="solve"]').exists()).toBe(false)
     })
 
-    it('Owner hands over to a colleague with access to support; others are not offered', async () => {
-      handlers[`PATCH ${TICKET_API}`] = () =>
-        (current = detail({ assignee: { id: 56, name: 'Сергей' } }))
-      const w = await render('owner')
+    it.each(['owner', 'admin', 'support'] as const)(
+      '%s hands over to a colleague from the assignees list',
+      async (role) => {
+        handlers[`PATCH ${TICKET_API}`] = () =>
+          (current = detail({ assignee: { id: 56, name: 'Сергей' } }))
+        const w = await render(role)
+        expect(calls('GET', ASSIGNEES_API)).toHaveLength(1)
+        const options = w
+          .get('[data-testid="assignee-select"]')
+          .findAll('option')
+          .map((o) => o.text())
+        expect(options).toEqual(['Владелец', 'Анна', 'Сергей'])
+        await w.get('[data-testid="assignee-select"]').setValue('56')
+        await flushPromises()
+        expect(bodyOf(calls('PATCH', TICKET_API)[0]!)).toEqual({ assigneeUserId: 56 })
+      },
+    )
+
+    it('the current assignee stays in the list even if no longer assignable', async () => {
+      current = detail({ assignee: { id: 99, name: 'Бывший' } })
+      const w = await render('admin')
       const options = w
         .get('[data-testid="assignee-select"]')
         .findAll('option')
         .map((o) => o.text())
-      expect(options).toEqual(expect.arrayContaining(['Анна', 'Сергей', 'Владелец']))
-      expect(options.join('|')).not.toContain('Модератор Марк')
-      expect(options.join('|')).not.toContain('Аналитик Ада')
-      await w.get('[data-testid="assignee-select"]').setValue('56')
-      await flushPromises()
-      expect(bodyOf(calls('PATCH', TICKET_API)[0]!)).toEqual({ assigneeUserId: 56 })
+      expect(options).toContain('Бывший')
     })
 
-    it('Support has no staff request: only «Взять в работу», no hand-over select', async () => {
+    it('a failed assignees request leaves only «Взять в работу»', async () => {
+      handlers[`GET ${ASSIGNEES_API}`] = () => {
+        throw fail(500)
+      }
       const w = await render('support')
-      expect(calls('GET', STAFF_API)).toHaveLength(0)
       expect(w.find('[data-testid="assignee-select"]').exists()).toBe(false)
       expect(w.find('[data-testid="take"]').exists()).toBe(true)
+    })
+
+    it('while the role is not known no assignees are requested', async () => {
+      await render('pending')
+      expect(calls('GET', ASSIGNEES_API)).toHaveLength(0)
     })
 
     it('any 403 during an action is shown as «Нет доступа», not the generic text', async () => {
@@ -627,6 +634,75 @@ describe('root «Поддержка»: карточка обращения (29.3
       await flushPromises()
       expect(w.get('[role="alert"]').text()).toContain('исполнител')
       expect(calls('GET', TICKET_API).length).toBeGreaterThanOrEqual(2)
+    })
+  })
+
+  describe('context from the app (29.3.6)', () => {
+    const CONTEXT: SupportTicketContext = {
+      role: 'player',
+      organization: { id: 3, name: 'VolleyTime Минск' },
+      event: {
+        id: 9,
+        title: 'Игра в среду',
+        startsAt: '2026-11-30T17:00:00.000Z',
+        organization: { id: 3, name: 'VolleyTime Минск' },
+      },
+      subscription: {
+        id: 4,
+        planName: 'Основа',
+        status: 'active',
+        organization: { id: 3, name: 'VolleyTime Минск' },
+      },
+      screen: 'payments',
+      appVersion: '0.6.0',
+      platform: 'telegram',
+      capturedAt: '2026-11-30T07:00:00.000Z',
+    }
+    const box = (w: VueWrapper) => w.get('[data-testid="ticket-app-context"]')
+
+    it('shows event, subscription, screen, version, platform and a group link', async () => {
+      current = detail({ context: CONTEXT })
+      const w = await render('admin')
+      const text = box(w).text()
+      expect(text).toContain('Игра в среду')
+      expect(text).toContain('Основа')
+      expect(text).toContain('payments')
+      expect(text).toContain('0.6.0')
+      expect(text).toContain('Telegram')
+      expect(box(w).get('a').attributes('href')).toBe('/root/organizations/3')
+      expect(w.find('[data-testid="app-context-empty"]').exists()).toBe(false)
+    })
+
+    it('a ticket without context shows an empty state and the card still works', async () => {
+      const w = await render()
+      expect(box(w).get('[data-testid="app-context-empty"]').text()).toContain(
+        'Контекст не передан',
+      )
+      expect(w.find('[data-testid="reply-send"]').exists()).toBe(true)
+    })
+
+    it('missing fields show a dash', async () => {
+      current = detail({
+        context: {
+          ...CONTEXT,
+          organization: null,
+          event: null,
+          subscription: null,
+          screen: null,
+          appVersion: null,
+          platform: null,
+        },
+      })
+      const w = await render()
+      for (const id of [
+        'ctx-event',
+        'ctx-subscription',
+        'ctx-screen',
+        'ctx-version',
+        'ctx-platform',
+      ])
+        expect(box(w).get(`[data-testid="${id}"]`).text()).toBe('—')
+      expect(box(w).find('a').exists()).toBe(false)
     })
   })
 

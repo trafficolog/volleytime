@@ -58,6 +58,7 @@ const ROUTES: Record<string, PlatformPolicy> = {
   'GET /api/platform/settings/history': 'settings',
   'GET /api/platform/settings': 'settings',
   'PATCH /api/platform/settings': 'settings',
+  'GET /api/platform/support/assignees': 'support',
   'GET /api/platform/support/tickets': 'support',
   'GET /api/platform/support/tickets/:id': 'support',
   'PATCH /api/platform/support/tickets/:id': 'support',
@@ -308,6 +309,27 @@ describe('platform roles: every /api/platform route follows the R-15 matrix (29.
       'platform.staff.role_changed',
       'platform.staff.removed',
     ])
+  })
+
+  it('support assignees (29.3.6): Owner, Admin and Support get id and name of support staff only', async () => {
+    const before = await snapshot()
+    for (const role of ['owner', 'admin', 'support'] as const) {
+      const res = await request('GET', '/api/platform/support/assignees', { user: staff[role] })
+      expect(res.status).toBe(200)
+      const items = (res.body as { items: { id: number; name: string }[] }).items
+      expect(items.map((i) => i.id).sort()).toEqual(
+        [staff.owner, staff.admin, staff.support].sort(),
+      )
+      for (const item of items) expect(Object.keys(item).sort()).toEqual(['id', 'name'])
+      for (const marker of ['@vt.test', '_staff_tg', ROOT_EMAIL])
+        expect(res.text).not.toContain(marker)
+    }
+    for (const role of ['analyst', 'finance', 'moderator'] as const) {
+      const res = await request('GET', '/api/platform/support/assignees', { user: staff[role] })
+      expect(res.status, role).toBe(403)
+      expect(codeOf(res.body)).toBe('forbidden.platform_role')
+    }
+    expect(await snapshot()).toBe(before)
   })
 
   it('IDOR: an Admin cannot change or remove team members, including the Owner', async () => {

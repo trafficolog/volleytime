@@ -35,6 +35,7 @@ import {
   formatSupportTicketNumber,
   supportDueState,
   type PlatformRole,
+  type PlatformSupportAssigneeList,
   type PlatformSupportTicketDetail,
   type PlatformSupportTicketList,
   type PlatformSupportTicketRow,
@@ -702,6 +703,22 @@ function escapeLike(text: string): string {
 }
 
 export const platformSupportService = {
+  /**
+   * Кому можно передать обращение (29.3.6): активные члены команды с политикой `support`, как в
+   * проверке `assertAssignable`. Только id и имя: контактов и ролей нет.
+   */
+  async assignees(ctx: ServiceContext): Promise<PlatformSupportAssigneeList> {
+    await assertRootAdmin(ctx, 'support')
+    const roles = PLATFORM_POLICIES.support as readonly PlatformRole[]
+    const rows = await getDb(ctx)
+      .select({ id: users.id, name: users.name })
+      .from(platformStaff)
+      .innerJoin(users, eq(users.id, platformStaff.userId))
+      .where(and(inArray(platformStaff.role, [...roles]), eq(users.isActive, true)))
+      .orderBy(asc(users.name), asc(users.id))
+    return { items: rows.map((r) => ({ id: r.id, name: displayName(r.name) })) }
+  },
+
   /**
    * Очередь (R-12): открытые по умолчанию, сначала ближайший срок. Поиск — по номеру и теме;
    * по контактам не ищет (Analyst без контактов, решение владельца 2026-11-25).
