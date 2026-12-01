@@ -35,6 +35,7 @@ const row = (over: Partial<PlatformUserRow> = {}): PlatformUserRow => ({
   createdAt: ago(60 * DAY),
   blocked: false,
   isRootAdmin: false,
+  mergedIntoUserId: null,
   ...over,
 })
 
@@ -117,6 +118,11 @@ describe('row view', () => {
       tone: 'grass',
       blocked: false,
     })
+  })
+
+  it('carries the id of the account this one was merged into (30.4.4)', () => {
+    expect(userRowView(row(), now).mergedInto).toBeNull()
+    expect(userRowView(row({ mergedIntoUserId: 7 }), now).mergedInto).toBe(7)
   })
 
   it('uses dashes for missing contacts, a fallback name and the pending and empty roles', () => {

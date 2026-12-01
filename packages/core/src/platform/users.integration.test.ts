@@ -159,6 +159,18 @@ describe('platformUsersService (integration)', { timeout: 60_000 }, () => {
       }
     })
 
+    it('marks a merged account with the id of the primary one and leaves others null (30.4.4)', async () => {
+      const primary = await newUser('primary')
+      const merged = await newUser('merged', { mergedIntoUserId: primary, mergedAt: ago(1) })
+      const items = (await list({ q: 'merged' })).items
+      expect(items.find((u) => u.id === merged)?.mergedIntoUserId).toBe(primary)
+      const plain = (await list({ q: 'primary' })).items.find((u) => u.id === primary)
+      expect(plain?.mergedIntoUserId).toBeNull()
+      expect((await platformUsersService.get({ userId: rootId }, merged)).mergedIntoUserId).toBe(
+        primary,
+      )
+    })
+
     it('reports groups, the top role, bookings without cancelled ones, and linked channels', async () => {
       const multi = await newUser('multi', { telegramUserId: 1n, telegramUsername: 'multi_tg' })
       const second = (

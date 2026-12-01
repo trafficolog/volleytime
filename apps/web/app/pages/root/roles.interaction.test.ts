@@ -83,6 +83,7 @@ const USER_DETAIL = {
   createdAt: '2026-09-18T12:00:00.000Z',
   blocked: false,
   isRootAdmin: false,
+  mergedIntoUserId: null,
   memberships: [],
   recentAudit: [],
 }

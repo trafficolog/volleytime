@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PlatformUsersPage } from '@volley-time/shared'
 
+import UserDuplicatePairs from '~/components/root/UserDuplicatePairs.vue'
 import { apiErrorStatus } from '~/utils/api-error'
 import { rootOverviewFailure } from '~/utils/root-overview'
 import {
@@ -18,6 +19,8 @@ import {
 } from '~/utils/root-users'
 
 definePageMeta({ layout: 'root', middleware: ['root'] })
+// «Возможные дубли» (склейка, 30.4.4) — только Owner и Admin (usersManage, R-15)
+const { can } = usePlatformCan()
 useHead({ title: 'Пользователи — Root Admin' })
 
 const SEARCH_DELAY_MS = 300
@@ -91,6 +94,13 @@ function reset() {
         </h1>
         <p v-if="data" class="text-vt-mute-2">{{ userSubtitle(data.counts) }}</p>
       </div>
+      <NuxtLink
+        v-if="can('usersManage')"
+        to="/root/users/duplicates"
+        class="vt-btn vt-btn--ghost vt-btn--sm"
+      >
+        <VtIcon name="users" :size="14" /> Возможные дубли
+      </NuxtLink>
     </header>
 
     <ul v-if="kpis.length" class="vt-root-org__kpis" aria-label="Показатели пользователей">
@@ -100,6 +110,8 @@ function reset() {
         <p class="vt-root-org__kpi-note">{{ k.note }}</p>
       </li>
     </ul>
+
+    <UserDuplicatePairs v-if="can('usersManage')" compact />
 
     <div class="vt-root-orgs__toolbar">
       <div class="vt-root-orgs__chips" role="group" aria-label="Статус пользователей">
@@ -172,7 +184,13 @@ function reset() {
                     <NuxtLink :to="`/root/users/${row.id}`" class="vt-root-orgs__link">
                       {{ row.name }}
                     </NuxtLink>
-                    <span v-if="row.blocked" class="vt-chip vt-chip--rose">заблокирован</span>
+                    <span v-if="row.mergedInto" class="vt-chip" data-testid="user-merged">
+                      склеена с
+                      <NuxtLink :to="`/root/users/${row.mergedInto}`" class="vt-merge__link"
+                        >usr_{{ row.mergedInto }}</NuxtLink
+                      >
+                    </span>
+                    <span v-else-if="row.blocked" class="vt-chip vt-chip--rose">заблокирован</span>
                     <span v-else-if="row.root" class="vt-chip vt-chip--solid">ROOT</span>
                     <div class="vt-mono vt-root-orgs__code">{{ row.code }}</div>
                   </div>

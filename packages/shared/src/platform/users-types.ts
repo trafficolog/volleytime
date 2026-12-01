@@ -27,6 +27,9 @@ export interface PlatformUserRow {
   /** Платформенная блокировка (`users.is_active = false`). */
   blocked: boolean
   isRootAdmin: boolean
+  /** Учётная запись склеена с этой (30.4.4, R-11): войти ею нельзя; 
+ull — обычная запись. */
+  mergedIntoUserId: number | null
 }
 
 export interface PlatformUsersCounts {

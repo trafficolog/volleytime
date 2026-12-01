@@ -83,6 +83,7 @@ const rowColumns = {
   telegramLinked: sql<boolean>`${users.telegramUserId} IS NOT NULL`,
   isActive: users.isActive,
   isRootAdmin: sql<boolean>`${IS_STAFF}`,
+  mergedIntoUserId: users.mergedIntoUserId,
   createdAt: users.createdAt,
   groups: sql<number>`${GROUPS}`,
   topRole: sql<PlatformUserTopRole | null>`${TOP_ROLE}`,
@@ -99,6 +100,7 @@ function toRow(r: {
   telegramLinked: boolean
   isActive: boolean
   isRootAdmin: boolean
+  mergedIntoUserId: number | null
   createdAt: Date
   groups: number
   topRole: PlatformUserTopRole | null
@@ -119,6 +121,7 @@ function toRow(r: {
     createdAt: r.createdAt.toISOString(),
     blocked: !r.isActive,
     isRootAdmin: r.isRootAdmin,
+    mergedIntoUserId: r.mergedIntoUserId,
   }
 }
 
