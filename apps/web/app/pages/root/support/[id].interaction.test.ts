@@ -59,6 +59,7 @@ function detail(over: Partial<PlatformSupportTicketDetail> = {}): PlatformSuppor
     autocloseWarnedAt: null,
     lastMessageAt: iso(3 * 60),
     undelivered: null,
+    context: null,
     messages: [
       {
         id: 1,
@@ -66,6 +67,7 @@ function detail(over: Partial<PlatformSupportTicketDetail> = {}): PlatformSuppor
         body: 'Записался на «Основу», а списали 2 занятия',
         author: { id: 100, name: 'Артём Кравцов' },
         createdAt: '2026-11-30T07:00:00.000Z',
+        attachments: [],
       },
       {
         id: 2,
@@ -73,6 +75,7 @@ function detail(over: Partial<PlatformSupportTicketDetail> = {}): PlatformSuppor
         body: 'Обращение S-1007 создано',
         author: null,
         createdAt: iso(26 * 60),
+        attachments: [],
       },
       {
         id: 3,
@@ -80,6 +83,7 @@ function detail(over: Partial<PlatformSupportTicketDetail> = {}): PlatformSuppor
         body: 'Проверили: вы заняли 2 места',
         author: { id: 55, name: 'Анна' },
         createdAt: iso(5 * 60),
+        attachments: [],
       },
       {
         id: 4,
@@ -87,6 +91,7 @@ function detail(over: Partial<PlatformSupportTicketDetail> = {}): PlatformSuppor
         body: 'Списание корректное, вернуть вручную по просьбе',
         author: { id: 55, name: 'Анна' },
         createdAt: iso(4 * 60),
+        attachments: [],
       },
     ],
     ...over,
@@ -363,6 +368,7 @@ describe('root «Поддержка»: карточка обращения (29.3
               body: 'Готово',
               author: { id: ME, name: 'Я' },
               createdAt: iso(0),
+              attachments: [],
             },
           ],
         }))
@@ -463,6 +469,7 @@ describe('root «Поддержка»: карточка обращения (29.3
             body: 'Решили',
             author: { id: ME, name: 'Я' },
             createdAt: iso(0),
+            attachments: [],
           },
         ],
       })
@@ -510,6 +517,7 @@ describe('root «Поддержка»: карточка обращения (29.3
         body: 'Коллега уже ответил',
         author: { id: 56, name: 'Сергей' },
         createdAt: iso(1),
+        attachments: [],
       }
       handlers[`POST ${TICKET_API}/messages`] = () =>
         (current = detail({
@@ -523,6 +531,7 @@ describe('root «Поддержка»: карточка обращения (29.3
               body: 'Мой ответ',
               author: { id: ME, name: 'Я' },
               createdAt: iso(0),
+              attachments: [],
             },
           ],
         }))
