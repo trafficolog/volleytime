@@ -2,6 +2,7 @@
 @import './desktop.css';
 @import './root.css';
 @import './root-moderation.css';
+@import './root-support.css';
 
 @tailwind base;
 @tailwind components;
