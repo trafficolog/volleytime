@@ -45,6 +45,7 @@ const levelsData = ref({
 })
 const apiFetch = vi.fn(async (url: string, options?: { method?: string }) => {
   if (options?.method === 'PATCH') return { saved: 1, bookings: [] }
+  if (options?.method === 'POST' && url.endsWith('/payment-confirm')) return { claim: {} }
   if (url.endsWith('/bookings')) return { bookings: rosterFixture }
   throw new Error(`Unexpected GET ${url}`)
 })
@@ -271,11 +272,12 @@ describe('Mini App roster for attendance (M-26)', () => {
 
   it('an already handled claim (409) refreshes the roster and says so', async () => {
     rosterFixture = [claimRow]
-    vi.stubGlobal('apiErrorCode', () => 'payment.not_pending')
     const w = await render()
     await openSheet(w)
     apiFetch.mockImplementationOnce(async () => {
-      throw new Error('conflict')
+      throw Object.assign(new Error('conflict'), {
+        data: { data: { code: 'payment.not_pending' } },
+      })
     })
     await w
       .get('[role="dialog"]')
@@ -283,8 +285,8 @@ describe('Mini App roster for attendance (M-26)', () => {
       .find((b) => b.text() === 'Перевод пришёл')!
       .trigger('click')
     await flushPromises()
-    expect(w.text()).toContain('уже обработана')
-    vi.stubGlobal('apiErrorCode', () => undefined)
+    expect(w.text()).toContain('уже обработано')
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
     w.unmount()
   })
 

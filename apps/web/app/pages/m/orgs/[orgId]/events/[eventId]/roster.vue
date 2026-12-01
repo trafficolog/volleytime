@@ -4,14 +4,17 @@ import type { Event } from '@volley-time/db'
 import { formatDay, formatTime } from '@volley-time/shared'
 import { computed, onUnmounted, ref, watch } from 'vue'
 
+import type { PlayerLevelView } from '~/utils/player-level'
+
 definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
 
 /**
  * «Отметить пришедших» в Mini App (30.2.1, P-19, M-26): один экран для организатора и тренера
  * события. Организатор попадает сюда из «Управления» событием, тренер — из карточки события.
  * Состав берётся из GET …/bookings: у тренера без права на оплату строки приходят без денег, а
- * платежи и цены этот экран не запрашивает вообще. Заявления «Я оплатил» (30.2.2) приходят в тех же
- * строках и только тем, кто видит деньги события: у тренера без флага панели заявлений нет.
+ * платежи и цены этот экран не запрашивает вообще. Оплата (30.2.3): счётчик «к оплате», «не оплачено»
+ * или заявление «Я оплатил» (30.2.2) и «Принять» / «Подтвердить» приходят в тех же строках и только
+ * тем, кто видит деньги события; у тренера без флага денег на экране нет, вместо них подсказка.
  */
 const route = useRoute()
 const orgId = computed(() => Number(route.params.orgId))
@@ -24,7 +27,7 @@ const {
   status: orgStatus,
 } = await useFetch<{
   organization: { id: number }
-  myMember: { role: string; status: string; userId: number }
+  myMember: { role: string; status: string; userId: number; canAcceptPayment?: boolean }
 }>(() => `/api/organizations/${orgId.value}`, { key: () => `event-roster-org-${orgId.value}` })
 const {
   data: evData,
@@ -54,6 +57,15 @@ const isEventCoach = computed(
     !!ev.value?.coachUserIds?.includes(member.value.userId),
 )
 const allowed = computed(() => isManager.value || isEventCoach.value)
+
+const { data: levelsData } = await useFetch<{ levels: PlayerLevelView[] }>('/api/levels', {
+  key: 'levels',
+  lazy: true,
+})
+// деньги видит тот, кому сервер их отдал: управляющий или тренер события с флагом (30.2.3)
+const canAcceptPayment = computed(
+  () => isManager.value || (isEventCoach.value && member.value?.canAcceptPayment === true),
+)
 
 const rows = ref<(EventBookingRow | CoachRosterRow)[]>([])
 const loading = ref(false)
@@ -90,6 +102,9 @@ const inRoster = computed(() =>
     ['confirmed', 'pending_payment', 'attended', 'no_show'].includes(b.status),
   ),
 )
+const payRowId = ref<number | null>(null)
+const payRow = computed(() => rows.value.find((r) => r.id === payRowId.value) ?? null)
+const payNotice = ref('')
 const back = computed(() =>
   isManager.value
     ? `/m/orgs/${orgId.value}/events/${eventId.value}/manage`
@@ -117,14 +132,18 @@ const back = computed(() =>
       <ErrorState message="Нужны права организатора или тренера этого события" />
     </main>
     <main v-else class="px-4 py-4">
-      <PaymentClaimsPanel
-        v-if="!rosterError"
-        class="mb-4"
-        :org-id="orgId"
-        :rows="rows"
-        :tz="tz"
-        @resolved="loadRoster"
-      />
+      <p
+        v-if="isEventCoach && !isManager && !canAcceptPayment"
+        class="vt-card mb-4 flex gap-3 p-3 text-[13px]"
+        data-testid="roster-money-hint"
+      >
+        <VtIcon name="lock" :size="18" class="mt-0.5 shrink-0" />
+        <span
+          >Оплату принимает организатор. Чтобы принимать её на зале самому, попросите включить приём
+          оплаты.</span
+        >
+      </p>
+      <p v-if="payNotice" class="mb-3 text-sm text-vt-mute-2" role="status">{{ payNotice }}</p>
       <ErrorState v-if="rosterError" :message="rosterError" @retry="loadRoster" />
       <SkeletonList v-else-if="loading && rows.length === 0" :count="3" />
       <AttendanceMarks
@@ -136,9 +155,21 @@ const back = computed(() =>
         :rows="inRoster"
         :manager="isManager"
         :tz="tz"
+        :levels="levelsData?.levels ?? []"
+        :money="canAcceptPayment"
         sticky
         @saved="loadRoster"
         @refresh="loadRoster"
+        @pay="(row) => ((payRowId = row.id), (payNotice = ''))"
+      />
+      <RosterPaySheet
+        v-if="canAcceptPayment"
+        :org-id="orgId"
+        :row="payRow"
+        :tz="tz"
+        @resolved="loadRoster"
+        @close="payRowId = null"
+        @notice="(m) => (payNotice = m)"
       />
     </main>
   </div>

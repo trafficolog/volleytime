@@ -399,15 +399,16 @@ describe('AttendanceMarks: «Состав сегодня» (30.2.3, M-26)', () =
 
   it('with money: claim line shows «говорит, что перевёл», amount and «Подтвердить»; unpaid shows «Принять»', async () => {
     const w = mountMarks({ levels, money: true }, rows())
+    // сначала отмечаемые строки (Лера — не оплачено), затем ждущие подтверждения (Артём — заявление)
     const lines = w.findAll('[data-testid="pay-line"]')
     expect(lines).toHaveLength(2)
-    expect(lines[0]!.text()).toContain('говорит, что перевёл')
-    expect(lines[0]!.text()).toContain('15,00')
-    expect(lines[0]!.text()).toContain('BYN')
-    await lines[0]!.get('button').trigger('click')
+    expect(lines[0]!.text()).toContain('не оплачено')
+    expect(lines[0]!.get('button').text()).toBe('Принять')
+    expect(lines[1]!.text()).toContain('говорит, что перевёл')
+    expect(lines[1]!.text()).toContain('15,00')
+    expect(lines[1]!.text()).toContain('BYN')
+    await lines[1]!.get('button').trigger('click')
     expect(w.emitted('pay')![0]![0]).toMatchObject({ id: 1 })
-    expect(lines[1]!.text()).toContain('не оплачено')
-    expect(lines[1]!.get('button').text()).toBe('Принять')
   })
 
   it('shows the level in the row subline and «оплачено» only with money', () => {

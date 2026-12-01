@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import type { Organization, OrganizationMember } from '@volley-time/db'
-import { defaultPlayerFeatures, formatShortDate, type PlayerFeatures } from '@volley-time/shared'
+import {
+  dateToZonedInput,
+  defaultPlayerFeatures,
+  formatShortDate,
+  type PlayerFeatures,
+} from '@volley-time/shared'
 
 import type { EventListItem } from '~/components/EventCard.vue'
 import GroupLogo from '~/components/GroupLogo.vue'
 import GroupSwitcher from '~/components/GroupSwitcher.vue'
 import HomeTodayBlocks from '~/components/HomeTodayBlocks.vue'
+import OrganizerTodayCard from '~/components/OrganizerTodayCard.vue'
 import PlayerHomeBento from '~/components/PlayerHomeBento.vue'
 import PlayerHomeTiles from '~/components/PlayerHomeTiles.vue'
 import { eventBalanceCard } from '~/utils/cabinet-shell'
@@ -30,6 +36,7 @@ import {
   sessionsTile,
 } from '~/utils/player-home'
 import { createPlayerRequestGuard } from '~/utils/player-request-guard'
+import { organizerToday } from '~/utils/roster-today'
 
 definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
 
@@ -133,6 +140,20 @@ const eventBalance = shallowRef<{
   unlimited?: { until: string } | null
 } | null>(null)
 const eventBalanceFailed = ref(false)
+// События группы на сегодня (30.2.3, M-26): вход «Сегодня · Основа в 20:00» на экран зала. Только управляющему.
+const todayEvents = shallowRef<
+  | {
+      id: number
+      title: string
+      status: string
+      startsAt: string
+      endsAt: string
+      capacity: number
+      taken?: number
+    }[]
+  | null
+>(null)
+const today = computed(() => organizerToday(todayEvents.value ?? [], new Date(), tz.value))
 const balanceTile = computed(() => eventBalanceCard(eventBalance.value, eventBalanceFailed.value))
 const roleMismatch = computed(() => !!dash.value && dash.value.isManager !== activeManager.value)
 
@@ -160,15 +181,24 @@ async function loadManagerExtras(requestedOrgId: number, isCurrent: () => boolea
   pendingByEvent.value = null
   eventBalance.value = null
   eventBalanceFailed.value = false
-  const [payments, balance] = await Promise.allSettled([
+  todayEvents.value = null
+  const day = dateToZonedInput(new Date(), tz.value).slice(0, 10)
+  const [payments, balance, todays] = await Promise.allSettled([
     $fetch<{ payments?: { event?: { id: number } | null }[] }>(
       `/api/organizations/${requestedOrgId}/payments`,
     ),
     $fetch<{
       eventBalance?: { balance: number; low: boolean; unlimited?: { until: string } | null }
     }>(`/api/organizations/${requestedOrgId}/event-balance`),
+    $fetch<{ events?: NonNullable<typeof todayEvents.value> }>(
+      `/api/organizations/${requestedOrgId}/events?from=${day}&to=${day}`,
+    ),
   ])
   if (!isCurrent()) return
+  todayEvents.value =
+    todays.status === 'fulfilled' && Array.isArray(todays.value?.events)
+      ? todays.value.events
+      : null
   pendingByEvent.value =
     payments.status === 'fulfilled' && Array.isArray(payments.value?.payments)
       ? pendingCountsByEvent(payments.value.payments)
@@ -397,6 +427,7 @@ const base = computed(() => `/m/orgs/${orgId.value}`)
                 </div>
               </div>
             </section>
+            <OrganizerTodayCard v-if="today" :org-id="orgId" :event="today.event" :tz="tz" />
             <nav
               aria-label="Быстрые действия"
               class="organizer-quick-actions grid grid-cols-4 gap-2"

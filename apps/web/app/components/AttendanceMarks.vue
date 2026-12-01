@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
+import RosterPayLine from './RosterPayLine.vue'
+
 import {
   attendanceWindowOf,
   buildAttendancePayload,
@@ -22,6 +24,14 @@ import {
   type WalkInDraft,
 } from '~/utils/attendance'
 import { displayName } from '~/utils/labels'
+import type { PlayerLevelView } from '~/utils/player-level'
+import {
+  levelChipOf,
+  paymentLineOf,
+  positionCounts,
+  toPayCount,
+  type MoneyRowFields,
+} from '~/utils/roster-today'
 
 /**
  * «Отметить пришедших» (30.2.1, P-19, M-26): общий экран отметки для Mini App организатора и
@@ -34,7 +44,13 @@ import { displayName } from '~/utils/labels'
 interface MemberOption {
   user: { id: number; name: string | null; telegramUsername: string | null; image?: string | null }
 }
-type MarkRow = AttendanceRowLike & { user: { image?: string | null } }
+type MarkRow = AttendanceRowLike &
+  MoneyRowFields & {
+    user: { image?: string | null }
+    /** Уровень и амплуа игрока в группе (30.2.3): не деньги, приходят и тренеру. */
+    level?: string | null
+    position?: string | null
+  }
 
 const props = defineProps<{
   orgId: number
@@ -49,8 +65,16 @@ const props = defineProps<{
   tz: string
   /** Mini App: кнопка сохранения прилипает над таб-баром (как в референсе). */
   sticky?: boolean
+  /** Справочник уровней В1–В4+ (GET /api/levels): подпись уровня в строке игрока. */
+  levels?: readonly PlayerLevelView[]
+  /**
+   * Показывать деньги (30.2.3, M-26): счётчик «к оплате», статус оплаты в строке и «Принять» /
+   * «Подтвердить». Включает экран только для тех, кто видит деньги события; тренер без флага —
+   * `false`, и ни одной суммы на экране нет, даже если бы поля пришли в строках.
+   */
+  money?: boolean
 }>()
-const emit = defineEmits<{ saved: []; refresh: [] }>()
+const emit = defineEmits<{ saved: []; refresh: []; pay: [row: MarkRow] }>()
 
 const uid = useId()
 const now = ref(new Date())
@@ -69,6 +93,15 @@ const readonlyView = computed(() => window_.value.state === 'closed')
 // отмечаемость решает сервер (`markable`): у тренера статус оплаты скрыт, по статусу не судим
 const markable = computed(() => props.rows.filter((r) => r.markable))
 const waiting = computed(() => props.rows.filter((r) => !r.markable))
+const toPay = computed(() => (props.money ? toPayCount(props.rows) : null))
+const positionChips = computed(() => positionCounts(props.rows))
+const levelOf = (r: MarkRow) => levelChipOf(r.level, props.levels ?? [])
+const payLineOf = (r: MarkRow) => (props.money ? paymentLineOf(r) : null)
+/** Строка оплаты, по которой деньги ещё не приняты: «не оплачено» или заявление игрока. */
+const unsettledOf = (r: MarkRow) => {
+  const line = payLineOf(r)
+  return line && line.kind !== 'paid' ? line : null
+}
 
 const drafts = ref<Record<number, SeatDraft>>({})
 const expanded = ref<Record<number, boolean>>({})
@@ -121,6 +154,8 @@ const sourceLabel = (r: MarkRow) =>
 /** Подпись под именем: незавершённая отметка, разные места, источник отметки. */
 const subline = (r: MarkRow) =>
   [
+    levelOf(r),
+    payLineOf(r)?.kind === 'paid' ? 'оплачено' : null,
     incompleteIds.value.includes(r.id) ? null : rowMixed(r) ? 'Места отмечены по-разному' : null,
     sourceLabel(r),
   ]
@@ -235,7 +270,10 @@ async function save() {
       <span v-else>{{ note }}</span>
     </p>
 
-    <div class="attendance__counts grid grid-cols-3 gap-1.5 text-center">
+    <div
+      class="attendance__counts grid gap-1.5 text-center"
+      :class="toPay === null ? 'grid-cols-3' : 'grid-cols-4'"
+    >
       <div class="vt-card px-1.5 py-2.5">
         <div class="vt-mono text-lg font-bold">{{ counts.came }}</div>
         <div class="vt-cap !text-[10px]">пришли</div>
@@ -248,7 +286,25 @@ async function save() {
         <div class="vt-mono text-lg font-bold">{{ counts.unmarked }}</div>
         <div class="vt-cap !text-[10px]">не отмечены</div>
       </div>
+      <div v-if="toPay !== null" class="vt-card px-1.5 py-2.5" data-testid="to-pay-counter">
+        <div class="vt-mono text-lg font-bold" :class="toPay > 0 ? 'text-vt-amber-ink' : ''">
+          {{ toPay }}
+        </div>
+        <div class="vt-cap !text-[10px]">к оплате</div>
+      </div>
     </div>
+
+    <ul
+      v-if="positionChips.length > 0"
+      class="attendance__positions flex flex-wrap gap-1.5"
+      aria-label="Амплуа игроков в составе"
+    >
+      <li v-for="(p, i) in positionChips" :key="p.code">
+        <VtChip :tone="i === 0 ? 'amber' : 'default'" data-testid="position-chip"
+          >{{ p.label }} {{ p.count }}</VtChip
+        >
+      </li>
+    </ul>
 
     <p v-if="markable.length === 0 && walkIns.length === 0" class="text-sm text-vt-mute-2">
       Подтверждённых записей нет. Игрока без записи можно добавить ниже.
@@ -318,6 +374,13 @@ async function save() {
             </button>
           </div>
         </div>
+        <RosterPayLine
+          v-if="unsettledOf(r)"
+          class="mt-1.5"
+          :line="unsettledOf(r)!"
+          :user="r.user"
+          @pay="emit('pay', r)"
+        />
         <div v-if="r.seats > 1 && !readonlyView" class="mt-1.5 pl-[42px]">
           <button
             type="button"
@@ -397,7 +460,31 @@ async function save() {
       </li>
     </ul>
 
-    <p v-if="waiting.length > 0" class="attendance__unmarkable text-sm text-vt-mute-2">
+    <ul
+      v-if="money && waiting.length > 0"
+      class="attendance__waiting vt-card divide-y divide-[var(--vt-stroke)] overflow-hidden"
+      aria-label="Записи, которые пока нельзя отметить"
+    >
+      <li v-for="r in waiting" :key="r.id" class="attendance__waiting-row px-3.5 py-2.5">
+        <div class="flex items-center gap-2.5">
+          <VtAvatar size="sm" :name="displayName(r.user)" :src="r.user.image" />
+          <div class="min-w-0 flex-1">
+            <div class="truncate text-[13px] font-semibold">{{ displayName(r.user) }}</div>
+            <div class="text-xs text-vt-mute-2">
+              {{ [levelOf(r), 'пока нельзя отметить'].filter(Boolean).join(' · ') }}
+            </div>
+          </div>
+        </div>
+        <RosterPayLine
+          v-if="unsettledOf(r)"
+          class="mt-1.5"
+          :line="unsettledOf(r)!"
+          :user="r.user"
+          @pay="emit('pay', r)"
+        />
+      </li>
+    </ul>
+    <p v-else-if="waiting.length > 0" class="attendance__unmarkable text-sm text-vt-mute-2">
       Пока нельзя отметить: {{ waiting.map((r) => displayName(r.user)).join(', ') }} — запись ещё не
       подтверждена
     </p>

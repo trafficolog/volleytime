@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import type { ActiveClaimView } from './payment-claim'
 import {
   levelChipOf,
   organizerToday,
@@ -7,15 +8,17 @@ import {
   paymentLineOf,
   positionCounts,
   toPayCount,
+  type MoneyRowFields,
 } from './roster-today'
 
-const claim = {
+const claim: ActiveClaimView = {
   method: 'transfer',
   claimedAt: '2026-11-20T17:00:00Z',
   amount: 1500,
   currency: 'BYN',
 }
-const coachRow = { status: 'confirmed' }
+// строка тренера без флага: денежных полей нет вовсе
+const coachRow: MoneyRowFields = {}
 
 describe('paymentLineOf (30.2.3)', () => {
   it('has no payment line for a coach row without the money fields', () => {
