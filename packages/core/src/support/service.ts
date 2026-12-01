@@ -326,6 +326,12 @@ async function loadMessages(
   }))
 }
 
+/** Повтор сообщения с тем же `clientKey`: вложения уже привязаны, проверка не нужна. */
+async function repeatedMessage(db: DbOrTx, ticketId: number, clientKey: string | undefined) {
+  if (!Number.isInteger(ticketId) || ticketId <= 0 || ticketId > INT4_MAX) return false
+  return existingMessage(db, ticketId, clientKey)
+}
+
 /** Повторная отправка формы с тем же `clientKey` не проверяет вложения второй раз. */
 async function ticketByClientKey(db: DbOrTx, userId: number, clientKey: string | undefined) {
   if (!clientKey) return null
@@ -574,7 +580,8 @@ export const supportService = {
     const data = MessageInput.parse(input ?? {})
     const now = opts.now ?? new Date()
     const files = attachmentIds(data.attachments)
-    if (files.length > 0) await verifyUploads(ctx.userId, files, now)
+    if (files.length > 0 && !(await repeatedMessage(getDb(ctx), id, data.clientKey)))
+      await verifyUploads(ctx.userId, files, now)
     return inTransaction(ctx, async (tx) => {
       const db = getDb(tx)
       const t = await lockTicket(db, id, ctx.userId)
@@ -758,7 +765,8 @@ export const platformSupportService = {
     const data = ReplyInput.parse(input ?? {})
     const now = opts.now ?? new Date()
     const files = attachmentIds(data.attachments)
-    if (files.length > 0) await verifyUploads(ctx.userId, files, now)
+    if (files.length > 0 && !(await repeatedMessage(getDb(ctx), id, data.clientKey)))
+      await verifyUploads(ctx.userId, files, now)
     return inTransaction(ctx, async (tx) => {
       const db = getDb(tx)
       const t = await lockTicket(db, id)
