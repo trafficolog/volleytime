@@ -45,6 +45,7 @@ export function rootNavItems(): RootNavItem[] {
       policy: 'organizations',
     },
     { key: 'users', label: 'Пользователи', icon: 'users', to: '/root/users', policy: 'users' },
+    { key: 'support', label: 'Поддержка', icon: 'send', to: '/root/support', policy: 'support' },
     {
       key: 'billing',
       label: 'Баланс и тарифы',

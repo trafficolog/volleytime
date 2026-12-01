@@ -1,0 +1,85 @@
+/* Очередь обращений Root Admin (29.3.2, R-12): фильтры и таблица; плитки и карточка — из root-moderation.css */
+.vt-sup-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+}
+
+.vt-sup-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.vt-sup-table th {
+  padding: 0.75rem 0.75rem;
+  color: var(--vt-mute-2);
+  font-family: var(--font-mono, inherit);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-align: start;
+  text-transform: uppercase;
+  background: var(--vt-bone);
+}
+
+.vt-sup-table th:first-child,
+.vt-sup-table td:first-child {
+  padding-inline-start: 1.125rem;
+}
+
+.vt-sup-table td {
+  padding: 0.6875rem 0.75rem;
+  border-block-start: 1px solid var(--vt-bone-2);
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.vt-sup-num {
+  white-space: nowrap;
+}
+
+.vt-sup-topic,
+.vt-sup-who,
+.vt-sup-sub {
+  display: block;
+}
+
+.vt-sup-sub {
+  margin-block-start: 0.125rem;
+  font-size: 0.8125rem;
+}
+
+.vt-sup-lost {
+  margin-inline-start: 0.375rem;
+}
+
+.vt-sup-due {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.vt-sup-due[data-tone='warn'],
+.vt-sup-due[data-tone='danger'] {
+  color: var(--vt-rose-ink);
+}
+
+.vt-sup-due[data-tone='muted'] {
+  color: var(--vt-mute-2);
+  font-weight: 400;
+}
+
+.vt-sup-table tr[data-due='overdue'] td:first-child {
+  box-shadow: inset 3px 0 0 var(--vt-rose);
+}
+
+@media (max-width: 52rem) {
+  .vt-mod-table:has(.vt-sup-table) {
+    overflow-x: auto;
+  }
+
+  .vt-sup-table {
+    min-width: 46rem;
+  }
+}
