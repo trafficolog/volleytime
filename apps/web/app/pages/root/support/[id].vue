@@ -139,18 +139,37 @@ const assigneeOptions = computed(() => {
 })
 
 const busy = ref(false)
+// статус, который не удалось поставить после уже ушедшего ответа: повторяется только он
+const statusRetry = ref<SupportTicketStatus | null>(null)
 // ключ выпадающих списков: после отказа сервера список возвращается к актуальному значению
 const rev = ref(0)
 const actionError = ref('')
+
+// любой 403 во время действия — «нет доступа» (роль могли сменить), а не общий сбой
+function failureText(e: unknown): string {
+  return apiErrorStatus(e) === 403
+    ? 'Нет доступа к этому действию.'
+    : ticketFailureMessage(apiErrorCode(e))
+}
 
 async function onActionFailure(e: unknown) {
   const status = apiErrorStatus(e)
   if (status === 401) return navigateTo('/auth/login')
   if (status === 403 && apiErrorCode(e) === 'forbidden.root_only') forbidden()
-  actionError.value = ticketFailureMessage(apiErrorCode(e))
+  actionError.value = failureText(e)
   rev.value += 1
   // состояние могло измениться у коллеги: показываем актуальное
   await load()
+}
+
+// Ответ уже ушёл, не удалась только смена статуса: ответ в переписке остаётся, ошибка про статус
+async function onStatusAfterReplyFailure(e: unknown, wanted: SupportTicketStatus) {
+  const status = apiErrorStatus(e)
+  if (status === 401) return navigateTo('/auth/login')
+  if (status === 403 && apiErrorCode(e) === 'forbidden.root_only') forbidden()
+  statusRetry.value = wanted
+  actionError.value = `Ответ отправлен, статус не изменён: ${failureText(e)}`
+  rev.value += 1
 }
 
 async function patch(body: { status?: SupportTicketStatus; assigneeUserId?: number }) {
@@ -160,6 +179,7 @@ async function patch(body: { status?: SupportTicketStatus; assigneeUserId?: numb
   try {
     ticket.value = await $fetch<PlatformSupportTicketDetail>(api.value, { method: 'PATCH', body })
     now.value = Date.now()
+    if (body.status && body.status === statusRetry.value) statusRetry.value = null
   } catch (e) {
     await onActionFailure(e)
   } finally {
@@ -178,7 +198,8 @@ const takeable = computed(
   () =>
     !!ticket.value &&
     ticket.value.status !== 'solved' &&
-    ticket.value.assignee?.id !== me.value?.userId,
+    me.value?.userId != null &&
+    ticket.value.assignee?.id !== me.value.userId,
 )
 
 // Ответ и заметка. Ключ повторной отправки живёт, пока текст не изменился: так повтор после сбоя
@@ -210,21 +231,30 @@ async function sendMessage() {
   busy.value = true
   actionError.value = ''
   try {
-    let res = await $fetch<PlatformSupportTicketDetail>(`${api.value}/messages`, {
+    const res = await $fetch<PlatformSupportTicketDetail>(`${api.value}/messages`, {
       method: 'POST',
       body: { kind, body, clientKey },
     })
-    // после ответа статус «есть ответ»; другой выбранный статус ставится следом
-    if (kind === 'support' && afterReply.value !== 'answered')
-      res = await $fetch<PlatformSupportTicketDetail>(api.value, {
-        method: 'PATCH',
-        body: { status: afterReply.value },
-      })
+    // сообщение сохранено: поле и ключ сбрасываем сразу, иначе повтор создал бы второй ответ
     ticket.value = res
     now.value = Date.now()
     text.value = ''
     attempt = null
+    const wanted = afterReply.value
     afterReply.value = 'answered'
+    statusRetry.value = null
+    // после ответа статус «есть ответ»; другой выбранный статус ставится следом
+    if (kind === 'support' && wanted !== 'answered') {
+      try {
+        ticket.value = await $fetch<PlatformSupportTicketDetail>(api.value, {
+          method: 'PATCH',
+          body: { status: wanted },
+        })
+        now.value = Date.now()
+      } catch (e) {
+        await onStatusAfterReplyFailure(e, wanted)
+      }
+    }
   } catch (e) {
     await onActionFailure(e)
   } finally {
@@ -341,6 +371,16 @@ const sideRows = computed(() => {
               "
             />
             <p v-if="actionError" class="vt-mod-error" role="alert">{{ actionError }}</p>
+            <button
+              v-if="statusRetry"
+              type="button"
+              class="vt-btn vt-btn--ghost vt-btn--sm"
+              data-testid="retry-status"
+              :disabled="busy"
+              @click="patch({ status: statusRetry })"
+            >
+              Повторить смену статуса
+            </button>
             <div class="vt-tk-compose__foot">
               <p class="vt-mod-muted">
                 <template v-if="mode === 'reply'">
@@ -443,7 +483,7 @@ const sideRows = computed(() => {
                 class="vt-btn vt-btn--ghost vt-btn--sm"
                 data-testid="take"
                 :disabled="busy"
-                @click="patch({ assigneeUserId: me?.userId })"
+                @click="patch({ assigneeUserId: me?.userId ?? undefined })"
               >
                 Взять в работу
               </button>
@@ -471,7 +511,6 @@ const sideRows = computed(() => {
             <p v-if="ticket.author.id === null" class="vt-mod-muted">
               без входа<template v-if="ticket.author.email"> · {{ ticket.author.email }}</template>
             </p>
-            <p v-else-if="ticket.author.email" class="vt-mod-muted">{{ ticket.author.email }}</p>
             <p class="vt-mod-muted">
               {{ roleLabel(ticket.authorRole)
               }}<template v-if="ticket.organization"> · {{ ticket.organization.name }}</template>
