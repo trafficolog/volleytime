@@ -2,11 +2,11 @@
 id: '30.2.3'
 phase: '30'
 epic: '30.2'
-status: in_progress
+status: done
 release: 'v0.6.0'
 sync_state: synced
 last_reviewed: 2026-12-01
-status_note: 'Перепланирование 19.0.5 (референс 2026-11-24). Релиз v0.6.0 (D-34).'
+status_note: 'Сделано в #381 (daefdd9b), CI зелёный на ad08fbc1 (build и полный test в CI: локально диск был заполнен), ревью Opus: merge. Шторка подтверждения без выбора способа (P-20 принимает только decision); QR — 30.2.4.'
 ref_id: 'M-26'
 complexity: L
 impl_model: claude-sonnet-5-5
