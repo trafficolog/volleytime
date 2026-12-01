@@ -2,7 +2,9 @@ import type {
   PlatformSupportTicketRow,
   SupportAuthorRole,
   SupportDueState,
+  SupportMessageKind,
   SupportTicketChannel,
+  SupportTicketStatus,
 } from '@volley-time/shared'
 
 /**
@@ -210,4 +212,75 @@ export function inProgressHint(c: Pick<QueueCounters, 'near' | 'overdue'>): stri
   if (c.overdue > 0) parts.push(`${c.overdue} просрочено`)
   if (c.near > 0) parts.push(`${c.near} близко к сроку`)
   return parts.length > 0 ? parts.join(' · ') : 'все в срок'
+}
+
+/**
+ * Карточка обращения (29.3.3, R-13): `GET/PATCH /api/platform/support/tickets/{id}`,
+ * `POST …/messages`. Сроки и состояния считает сервер, здесь они только показываются.
+ */
+
+export function ticketHref(id: number): string {
+  return `/root/support/${id}`
+}
+
+/** Статусы в выпадающем списке боковой панели: подписи макета. */
+export const STATUS_OPTIONS: readonly { value: SupportTicketStatus; label: string }[] = [
+  { value: 'new', label: 'новое' },
+  { value: 'in_progress', label: 'в работе' },
+  { value: 'answered', label: 'ждём пользователя' },
+  { value: 'solved', label: 'решено' },
+]
+
+const MESSAGE_TIME = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Minsk',
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** «2 дек., 00:14» — время сообщения в часовом поясе платформы, а не машины. */
+export function messageTime(iso: string): string {
+  return MESSAGE_TIME.format(new Date(iso))
+}
+
+export const MESSAGE_KIND_LABEL: Record<SupportMessageKind, string> = {
+  user: 'Пользователь',
+  support: 'Ответ поддержки',
+  internal: 'Внутренняя заметка',
+  system: 'Система',
+}
+
+const PAST_LIMIT = 5
+
+/** Прошлые обращения того же автора (по id входа): новые первыми, без самого обращения. */
+export function pastTickets(
+  items: readonly PlatformSupportTicketRow[],
+  ticket: Pick<PlatformSupportTicketRow, 'id' | 'author'>,
+  limit = PAST_LIMIT,
+): PlatformSupportTicketRow[] {
+  if (ticket.author.id === null) return []
+  return items
+    .filter((t) => t.id !== ticket.id && t.author.id === ticket.author.id)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
+    .slice(0, limit)
+}
+
+/** Куда уходит ответ поддержки — подпись канала в боковой панели. */
+export function deliveryHint(channel: SupportTicketChannel): string {
+  if (channel === 'help_site') return 'ответ уходит на email'
+  if (channel === 'bot') return 'ответ уходит в бот'
+  return 'ответ уходит в бот и в «Мои обращения»'
+}
+
+const FAILURE: Record<string, string> = {
+  'support.ticket_solved': 'Обращение уже решено: ответить пользователю нельзя, верните статус.',
+  'support.assignee_invalid': 'Этот исполнитель недоступен: выберите члена команды поддержки.',
+  'support.ticket_not_found': 'Обращение не найдено.',
+  validation_failed: 'Проверьте текст: он не должен быть пустым или длиннее 4000 символов.',
+}
+
+export function ticketFailureMessage(code: string | null | undefined): string {
+  return (code && FAILURE[code]) || 'Не удалось выполнить действие. Попробуйте ещё раз.'
 }

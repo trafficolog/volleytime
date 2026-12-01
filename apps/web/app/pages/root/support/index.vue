@@ -17,6 +17,7 @@ import {
   queueCounters,
   roleLabel,
   sortQueue,
+  ticketHref,
   waitText,
   type QueueTab,
   type RoleFilter,
@@ -210,7 +211,9 @@ const EMPTY_TEXT: Record<QueueTab, string> = {
             <tr v-for="t in rows" :key="t.id" :data-ticket="t.id" :data-due="t.dueState">
               <td class="vt-code vt-sup-num">{{ t.number }}</td>
               <td>
-                <strong class="vt-sup-topic">{{ t.topic }}</strong>
+                <NuxtLink :to="ticketHref(t.id)" class="vt-sup-topic vt-sup-link">{{
+                  t.topic
+                }}</NuxtLink>
                 <span class="vt-mod-muted vt-sup-sub">
                   {{ t.assignee ? t.assignee.name : 'не назначено' }}
                   <span

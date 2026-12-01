@@ -6,9 +6,14 @@ import {
   dueInfo,
   durationText,
   filterQueue,
+  messageTime,
+  pastTickets,
   queueCounters,
   roleLabel,
   sortQueue,
+  STATUS_OPTIONS,
+  ticketFailureMessage,
+  ticketHref,
   waitText,
 } from './root-support'
 
@@ -230,5 +235,70 @@ describe('text helpers', () => {
     expect(channelLabel('cabinet')).toBe('Кабинет')
     expect(channelLabel('bot')).toBe('Бот')
     expect(channelLabel('help_site')).toBe('help.volleytime.by')
+  })
+})
+
+describe('карточка обращения (29.3.3, R-13)', () => {
+  it('ticketHref points to the card in Root Admin', () => {
+    expect(ticketHref(42)).toBe('/root/support/42')
+  })
+
+  it('STATUS_OPTIONS lists every status with the reference labels', () => {
+    expect(STATUS_OPTIONS.map((o) => o.value)).toEqual(['new', 'in_progress', 'answered', 'solved'])
+    expect(STATUS_OPTIONS.find((o) => o.value === 'answered')?.label).toBe('ждём пользователя')
+  })
+
+  it('messageTime shows Minsk time regardless of the runner time zone', () => {
+    expect(messageTime('2026-12-01T21:14:00.000Z')).toBe('2 дек., 00:14')
+    expect(messageTime('2026-12-01T09:05:00.000Z')).toBe('1 дек., 12:05')
+  })
+
+  describe('pastTickets', () => {
+    const current = row({ author: { id: 50, name: 'А', email: null, telegramUsername: null } })
+    const sameOld = row({
+      author: { id: 50, name: 'А', email: null, telegramUsername: null },
+      createdAt: iso(5000),
+    })
+    const sameNew = row({
+      author: { id: 50, name: 'А', email: null, telegramUsername: null },
+      createdAt: iso(3000),
+    })
+    const other = row({ author: { id: 51, name: 'Б', email: null, telegramUsername: null } })
+
+    it('keeps the same author, drops the ticket itself, newest first', () => {
+      expect(pastTickets([sameOld, other, current, sameNew], current).map((t) => t.id)).toEqual([
+        sameNew.id,
+        sameOld.id,
+      ])
+    })
+
+    it('limits the list', () => {
+      const many = Array.from({ length: 8 }, (_, i) =>
+        row({
+          author: { id: 50, name: 'А', email: null, telegramUsername: null },
+          createdAt: iso(100 + i),
+        }),
+      )
+      expect(pastTickets(many, current, 5)).toHaveLength(5)
+    })
+
+    it('a visitor without login has no history to match', () => {
+      const guest = row({
+        author: { id: null, name: 'Лена', email: 'l@x.test', telegramUsername: null },
+      })
+      const guest2 = row({
+        author: { id: null, name: 'Лена', email: 'l@x.test', telegramUsername: null },
+      })
+      expect(pastTickets([guest, guest2], guest)).toEqual([])
+    })
+  })
+
+  it('ticketFailureMessage maps API codes to a clear Russian text', () => {
+    expect(ticketFailureMessage('support.ticket_solved')).toContain('решено')
+    expect(ticketFailureMessage('support.assignee_invalid')).toContain('исполнител')
+    expect(ticketFailureMessage('support.ticket_not_found')).toContain('не найдено')
+    expect(ticketFailureMessage('validation_failed')).toContain('текст')
+    expect(ticketFailureMessage('whatever')).toContain('Не удалось')
+    expect(ticketFailureMessage(null)).toContain('Не удалось')
   })
 })
