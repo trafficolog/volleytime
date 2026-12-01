@@ -284,6 +284,21 @@ describe('support attachments (integration)', () => {
     expect(reply.messages.at(-1)!.attachments).toHaveLength(1)
   })
 
+  it('a repeated message with the same clientKey returns it without a second check', async () => {
+    const t = await create(player, {})
+    const a = await upload(player, PNG)
+    const send = () =>
+      supportService.postMessage({ userId: player }, t.id, {
+        body: 'скрин',
+        clientKey: 'k-1',
+        attachments: [a],
+      })
+    await send()
+    const again = await send()
+    expect(again.messages.filter((m) => m.body === 'скрин')).toHaveLength(1)
+    expect(again.messages.at(-1)!.attachments.map((x) => x.id)).toEqual([a])
+  })
+
   it('checks content, not the declared type: a spoofed file is rejected and removed', async () => {
     const html = await upload(player, HTML, 'image/png')
     expect(await codeOf(create(player, { attachments: [html] }))).toBe(
