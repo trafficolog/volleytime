@@ -42,6 +42,18 @@ describe('requireAuth with a platform block (integration)', { timeout: 30_000 },
     await expect(requireAuth(event)).resolves.toEqual({ id: userId })
   })
 
+  it('403 user.merged for a merged account with a live session (30.4.4)', async () => {
+    const [main] = await db.insert(users).values({ name: 'Main' }).returning()
+    await db
+      .update(users)
+      .set({ mergedIntoUserId: main!.id, mergedAt: new Date() })
+      .where(eq(users.id, userId))
+    await expect(requireAuth(event)).rejects.toMatchObject({
+      statusCode: 403,
+      data: { code: 'user.merged' },
+    })
+  })
+
   it('401 without a session and for a session of a deleted user', async () => {
     getSession.mockResolvedValue(null)
     await expect(requireAuth(event)).rejects.toMatchObject({ statusCode: 401 })

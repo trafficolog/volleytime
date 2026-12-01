@@ -26,10 +26,23 @@ async function columnApplied(url: string, table: string, column: string): Promis
 }
 
 /**
+ * Откат 0056 (30.4.4) отказывает, пока есть склейки пользователей; тесты старых миграций работают
+ * на базах без них. Помощник откатывает 0056 и возвращает тег; следующая миграция добавляет свой
+ * шаг сюда.
+ */
+export async function rollbackUserMerges(url: string): Promise<string> {
+  const tag = await rollbackLastMigration(url)
+  if (tag !== '0056_user_merges') throw new Error(`expected 0056 to roll back first, got ${tag}`)
+  return tag
+}
+
+/**
  * Откат 0055 (30.1.3) снимает запомненный режим Mini App; отказа нет. Помощник откатывает 0055 и
  * возвращает тег; следующая миграция добавляет свой шаг сюда.
  */
 export async function rollbackMemberLastMode(url: string): Promise<string> {
+  // 30.4.4: новая миграция откатывается первой; повторный вызов после отказа 0055 её уже не найдёт
+  if (await tableApplied(url, 'user_merges')) await rollbackUserMerges(url)
   const tag = await rollbackLastMigration(url)
   if (tag !== '0055_member_last_mode')
     throw new Error(`expected 0055 to roll back first, got ${tag}`)
