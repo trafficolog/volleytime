@@ -31,9 +31,34 @@ export const KB_TOPIC_MAX = 120
 /** Скорость чтения для «N мин»: слов в минуту. */
 export const KB_WORDS_PER_MINUTE = 180
 
+/**
+ * Заменяет картинки Markdown `![alt](url)` пробелом. Линейный проход через `indexOf`
+ * вместо регулярного выражения (CodeQL js/polynomial-redos).
+ */
+export function stripMarkdownImages(body: string): string {
+  let out = ''
+  let pos = 0
+  for (;;) {
+    const start = body.indexOf('![', pos)
+    if (start === -1) break
+    const close = body.indexOf(']', start + 2)
+    if (close === -1) break
+    if (body[close + 1] !== '(') {
+      out += body.slice(pos, close + 1)
+      pos = close + 1
+      continue
+    }
+    const end = body.indexOf(')', close + 2)
+    if (end === -1) break
+    out += body.slice(pos, start) + ' '
+    pos = end + 1
+  }
+  return out + body.slice(pos)
+}
+
 /** Время чтения в минутах (минимум 1): слова текста без ссылок картинок Markdown. */
 export function kbReadingMinutes(body: string): number {
-  const text = body.replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+  const text = stripMarkdownImages(body)
   const words = text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0
   return Math.max(1, Math.ceil(words / KB_WORDS_PER_MINUTE))
 }
