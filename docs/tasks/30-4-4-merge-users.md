@@ -2,10 +2,10 @@
 id: '30.4.4'
 phase: '30'
 epic: '30.4'
-status: todo
+status: in_progress
 release: 'v0.6.0'
 sync_state: synced
-last_reviewed: 2026-11-24
+last_reviewed: 2026-12-01
 status_note: 'Перепланирование 19.0.5 (референс 2026-11-24). Релиз v0.6.0 (D-34).'
 ref_id: 'R-11'
 complexity: L
