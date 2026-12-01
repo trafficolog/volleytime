@@ -17,6 +17,14 @@ const apiFetch = vi.fn()
 const navigateTo = vi.fn()
 let wrapper: VueWrapper | undefined
 
+const NuxtLink = defineComponent({
+  props: { to: { type: String, default: '' } },
+  setup:
+    (p, { slots }) =>
+    () =>
+      h('a', { href: p.to }, slots.default?.()),
+})
+
 const ME = staffMe('support').userId
 
 function ticket(
@@ -132,7 +140,7 @@ async function render() {
     {
       attachTo: document.body,
       global: {
-        components: { ErrorState, SkeletonList },
+        components: { ErrorState, SkeletonList, NuxtLink },
         stubs: { VtIcon: true },
       },
     },
@@ -246,6 +254,14 @@ describe('root «Поддержка»: очередь обращений (29.3.2
     expect(w.get('[data-testid="undelivered-toggle"]').attributes('aria-pressed')).toBe('true')
   })
 
+  it('every row opens the ticket card (29.3.3) from its topic', async () => {
+    const w = await render()
+    for (const id of ids(w)) {
+      const link = row(w, id).get(`a[href="/root/support/${id}"]`)
+      expect(link.text()).toContain(`Тема обращения ${id}`)
+    }
+  })
+
   it('has no buttons that change a ticket: the queue only reads', async () => {
     const w = await render()
     expect(w.findAll('[data-ticket] button')).toHaveLength(0)
@@ -291,7 +307,7 @@ describe('root «Поддержка»: очередь обращений (29.3.2
       {
         attachTo: document.body,
         global: {
-          components: { ErrorState, SkeletonList },
+          components: { ErrorState, SkeletonList, NuxtLink },
           stubs: { VtIcon: true },
           config: { errorHandler: (e) => errors.push(e) },
         },
