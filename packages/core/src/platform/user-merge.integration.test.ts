@@ -8,6 +8,7 @@ import {
   eventInviteRequests,
   eventSeries,
   events,
+  and,
   inArray,
   ledgerEntries,
   organizationMembers,
@@ -23,7 +24,7 @@ import {
   userMerges,
   users,
 } from '@volley-time/db'
-import { grantPlatformRole } from '@volley-time/db/test-utils'
+import { deleteUsersAndMerges, grantPlatformRole } from '@volley-time/db/test-utils'
 import { PLATFORM_ROLES, type PlatformRole } from '@volley-time/shared'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -199,9 +200,8 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
 
   async function clean() {
     await db.delete(auditLog)
-    await db.delete(userMerges)
     await db.delete(organizations)
-    await db.delete(users)
+    await deleteUsersAndMerges()
   }
 
   beforeEach(async () => {
@@ -473,6 +473,56 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       expect(result.moved.bookings).toBe(0)
     })
 
+    it('owner 2026-12-01 (A): money of the cancelled second booking on a shared event moves to the main account; the booking row stays as history', async () => {
+      const p = await emailUser('p')
+      const s = await tgUser('s')
+      const e = await newEvent()
+      const pb = await book(p, e)
+      const sb = await book(s, e, 'cancelled')
+      const paid = await pay(s, sb, 'succeeded')
+      const [refunded] = await db
+        .insert(payments)
+        .values({
+          organizationId: orgId,
+          userId: s,
+          bookingId: sb,
+          bookingIncarnation: 1,
+          amount: 1500,
+          method: 'cash',
+          status: 'refunded',
+          refundedAt: now,
+        })
+        .returning()
+      const [claimed] = await db
+        .insert(payments)
+        .values({
+          organizationId: orgId,
+          userId: s,
+          bookingId: sb,
+          bookingIncarnation: 1,
+          amount: 1500,
+          method: 'cash',
+          status: 'cancelled',
+          claimedAt: now,
+          claimMethod: 'cash',
+        })
+        .returning()
+      const moneyIds = [paid, refunded!.id, claimed!.id]
+      const before = await money()
+
+      const result = await merge(p, s)
+      // bookings_event_user_unique действует на все статусы: строка отменённой записи остаётся у второй
+      expect(await ownersOf('bookings', [pb, sb])).toEqual([p, s])
+      expect(await ownersOf('payments', moneyIds)).toEqual([p, p, p])
+      expect(result.moved).toMatchObject({ bookings: 0, payments: 3 })
+      expect(await money()).toBe(before)
+
+      await svc.undo({ userId: staff.owner }, result.id, now)
+      expect(await ownersOf('bookings', [pb, sb])).toEqual([p, s])
+      expect(await ownersOf('payments', moneyIds)).toEqual([s, s, s])
+      expect(await money()).toBe(before)
+    })
+
     it('Q3: blocked by two auto-booking subscriptions of one series; lists every conflict', async () => {
       const p = await emailUser('p')
       const s = await tgUser('s', { email: 'both@t.by' })
@@ -567,6 +617,80 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       expect(trail[0]).toMatchObject({ userId: staff.admin, entityId: s })
     })
 
+    it('Q6: a group block of the main account after the merge is kept — undo is refused as a conflict, nothing changes', async () => {
+      const p = await emailUser('p')
+      const s = await tgUser('s')
+      await join(p, 'player')
+      await join(s, 'organizer')
+      const merged = await merge(p, s)
+      await db
+        .update(organizationMembers)
+        .set({ status: 'blocked' })
+        .where(eq(organizationMembers.userId, p))
+      const members = async () =>
+        json(
+          await db
+            .select()
+            .from(organizationMembers)
+            .where(inArray(organizationMembers.userId, [p, s]))
+            .orderBy(organizationMembers.id),
+        )
+      const before = await members()
+
+      const err = await svc.undo({ userId: staff.owner }, merged.id, now).catch((x: unknown) => x)
+      expect(err).toMatchObject({
+        code: 'platform.user_merge_conflict',
+        details: { conflicts: [{ reason: 'membership_changed', ids: [orgId] }] },
+      })
+      expect(await members()).toBe(before)
+      expect((await userRow(s)).mergedIntoUserId).toBe(p)
+      expect((await db.select().from(userMerges))[0]!.undoneAt).toBeNull()
+    })
+
+    it('Q6: ownership of a group that came from the second account was handed over after the merge — undo is refused', async () => {
+      const p = await emailUser('p')
+      const s = await tgUser('s')
+      const g = await newOrg(s)
+      await join(p, 'player', 'active', g)
+      const heir = await emailUser('heir')
+      await join(heir, 'organizer', 'active', g)
+      const merged = await merge(p, s)
+      // основная передала владение группой
+      await db.update(organizations).set({ ownerUserId: heir }).where(eq(organizations.id, g))
+      await db
+        .update(organizationMembers)
+        .set({ role: 'organizer' })
+        .where(eq(organizationMembers.userId, p))
+      await db
+        .update(organizationMembers)
+        .set({ role: 'owner' })
+        .where(eq(organizationMembers.userId, heir))
+
+      const err = await svc.undo({ userId: staff.owner }, merged.id, now).catch((x: unknown) => x)
+      expect(err).toMatchObject({ code: 'platform.user_merge_conflict' })
+      const reasons = (err as { details: { conflicts: { reason: string; ids: number[] }[] } })
+        .details.conflicts
+      expect(reasons).toContainEqual({ reason: 'ownership_changed', ids: [g] })
+      expect(
+        (await db.select().from(organizations).where(eq(organizations.id, g)))[0]!.ownerUserId,
+      ).toBe(heir)
+      const owners = await db
+        .select()
+        .from(organizationMembers)
+        .where(and(eq(organizationMembers.organizationId, g), eq(organizationMembers.role, 'owner')))
+      expect(owners.map((r) => r.userId)).toEqual([heir])
+      expect((await userRow(s)).mergedIntoUserId).toBe(p)
+    })
+
+    it('owner 2026-12-01 (C): a user with merges cannot be hard-deleted', async () => {
+      const p = await emailUser('p')
+      const s = await tgUser('s')
+      await merge(p, s)
+      await expect(db.delete(users).where(eq(users.id, s))).rejects.toThrow()
+      await expect(db.delete(users).where(eq(users.id, p))).rejects.toThrow()
+      expect(await db.$count(userMerges)).toBe(1)
+    })
+
     it('chain A→B→C: undo only in reverse order (LIFO)', async () => {
       const a = await tgUser('a')
       const b = await emailUser('b')
@@ -629,6 +753,8 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       // заблокированные и члены команды в подсказки не попадают
       await tgUser('Анна Петрова', { isActive: false })
       await tgUser('staff-owner')
+      // у записи с Telegram уже есть свой email: склейка упрётся в both_email — не подсказывается
+      await tgUser('Анна Петрова', { email: `noise${++seq}@t.by` })
 
       const { pairs } = await svc.duplicates({ userId: staff.owner })
       const key = (ids: number[]) => ids.join('-')

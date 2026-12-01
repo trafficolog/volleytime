@@ -9,7 +9,7 @@ import {
   userMerges,
   users,
 } from '@volley-time/db'
-import { grantPlatformRole } from '@volley-time/db/test-utils'
+import { deleteUsersAndMerges, grantPlatformRole } from '@volley-time/db/test-utils'
 import {
   PLATFORM_ROLES,
   type PlatformRole,
@@ -65,9 +65,8 @@ describe('/api/platform/users merge (HTTP)', { timeout: 60_000 }, () => {
 
   async function clean() {
     await db.delete(auditLog)
-    await db.delete(userMerges)
     await db.delete(organizations)
-    await db.delete(users)
+    await deleteUsersAndMerges()
   }
 
   beforeAll(async () => {

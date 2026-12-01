@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto'
 
 import { platformUserMergeService } from '@volley-time/core'
-import { accounts, auditLog, closeDb, db, eq, sessions, userMerges, users } from '@volley-time/db'
-import { grantPlatformRole } from '@volley-time/db/test-utils'
+import { accounts, auditLog, closeDb, db, eq, sessions, users } from '@volley-time/db'
+import { deleteUsersAndMerges, grantPlatformRole } from '@volley-time/db/test-utils'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { auth } from './config'
@@ -62,8 +62,7 @@ describe('merged user cannot sign in (integration)', { timeout: 30_000 }, () => 
 
   const clean = async () => {
     await db.delete(auditLog)
-    await db.delete(userMerges)
-    await db.delete(users)
+    await deleteUsersAndMerges()
   }
 
   beforeEach(async () => {
