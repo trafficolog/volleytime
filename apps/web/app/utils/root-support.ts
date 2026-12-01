@@ -194,7 +194,7 @@ export function channelLabel(channel: SupportTicketChannel): string {
 export const STATUS_CHIPS = {
   new: { label: 'новое', chip: '' },
   in_progress: { label: 'в работе', chip: 'vt-chip--amber' },
-  answered: { label: 'ждём вас', chip: 'vt-chip--flame' },
+  answered: { label: 'ждём вас', chip: 'vt-chip--amber' },
   solved: { label: 'решено', chip: 'vt-chip--grass' },
 } as const
 
