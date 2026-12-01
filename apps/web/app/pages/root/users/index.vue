@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PlatformUsersPage } from '@volley-time/shared'
 
+import UserDuplicatePairs from '~/components/root/UserDuplicatePairs.vue'
 import { apiErrorStatus } from '~/utils/api-error'
 import { rootOverviewFailure } from '~/utils/root-overview'
 import {
@@ -109,6 +110,8 @@ function reset() {
         <p class="vt-root-org__kpi-note">{{ k.note }}</p>
       </li>
     </ul>
+
+    <UserDuplicatePairs v-if="can('usersManage')" compact />
 
     <div class="vt-root-orgs__toolbar">
       <div class="vt-root-orgs__chips" role="group" aria-label="Статус пользователей">

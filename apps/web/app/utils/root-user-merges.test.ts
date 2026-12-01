@@ -194,7 +194,7 @@ describe('mergeMovedLines', () => {
         mergedMemberships: 0,
         signInMethods: 0,
       }),
-    ).toEqual(['записей, платежей и членств у второй записи не было'])
+    ).toEqual(['ничего (у второй записи не было данных)'])
   })
 })
 

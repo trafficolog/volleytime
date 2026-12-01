@@ -149,7 +149,7 @@ export function mergeMovedLines(moved: UserMergeMovedCounts): string[] {
   )
   add(moved.ownedGroups, 'групп во владении')
   add(moved.signInMethods, 'способов входа')
-  return lines.length ? lines : ['записей, платежей и членств у второй записи не было']
+  return lines.length ? lines : ['ничего (у второй записи не было данных)']
 }
 
 export interface MergeStatusView {

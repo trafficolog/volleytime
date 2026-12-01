@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { PlatformUserRow, PlatformUsersPage } from '@volley-time/shared'
+import type { PlatformUserRow, PlatformUsersPage, UserDuplicatePair } from '@volley-time/shared'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { computed, defineComponent, h, onBeforeUnmount, ref, Suspense, watch } from 'vue'
@@ -11,6 +11,8 @@ import { stubPlatformStaff, type StaffState } from '~/test-support/platform-staf
 /** Список пользователей Root Admin: вход в «Возможные дубли» и пометка склеенных записей (30.4.4). */
 
 let wrapper: VueWrapper | undefined
+const apiFetch = vi.fn()
+let pairs: UserDuplicatePair[] = []
 const NOW = '2026-12-01T10:00:00.000Z'
 
 const user = (id: number, over: Partial<PlatformUserRow> = {}): PlatformUserRow => ({
@@ -38,7 +40,30 @@ const PAGE: PlatformUsersPage = {
   pageSize: 20,
 }
 
+const account = (id: number, name: string, over = {}) => ({
+  id,
+  name,
+  email: null,
+  telegramUsername: null,
+  telegramLinked: false,
+  createdAt: NOW,
+  groups: 1,
+  bookings: 2,
+  ...over,
+})
+const pair = (a: number, b: number): UserDuplicatePair => ({
+  accounts: [
+    account(a, 'Маша Волкова', { telegramUsername: 'm_volk', telegramLinked: true }),
+    account(b, 'Maria Volk', { email: 'maria@vt.by' }),
+  ],
+  reasons: ['name'],
+})
+
 beforeEach(() => {
+  apiFetch.mockReset().mockImplementation(async () => ({ pairs }))
+  pairs = []
+  vi.stubGlobal('$fetch', apiFetch)
+  vi.stubGlobal('useToast', () => ({ show: vi.fn() }))
   vi.stubGlobal('definePageMeta', () => undefined)
   vi.stubGlobal('useHead', () => undefined)
   vi.stubGlobal('useRoute', () => ({ query: {}, params: {} }))
@@ -113,4 +138,30 @@ describe('root «Пользователи»: «Возможные дубли» (
     expect(mark.text()).toContain('склеена с usr_5')
     expect(mark.find('a').attributes('href')).toBe('/root/users/5')
   })
+
+  it('owner sees the compact «Возможные дубли» card with the first pairs and a link to all', async () => {
+    pairs = [pair(1, 2), pair(3, 4), pair(5, 6), pair(7, 8)]
+    const w = await render('owner')
+    expect(apiFetch).toHaveBeenCalledWith('/api/platform/users/duplicates')
+    expect(w.get('[data-testid="duplicates-card"]').text()).toContain('Один человек вошёл')
+    expect(w.findAll('[data-pair]')).toHaveLength(3)
+    expect(w.get('[data-testid="duplicates-all"]').text()).toContain('Все пары (4)')
+  })
+
+  it('the card stays hidden while there are no pairs', async () => {
+    const w = await render('admin')
+    expect(w.find('[data-testid="duplicates-card"]').exists()).toBe(false)
+    expect(w.findAll('[data-user-row]')).toHaveLength(2)
+  })
+
+  it.each(['support', 'moderator', 'analyst', 'pending', 'error'] as StaffState[])(
+    '%s gets no card and no request for pairs',
+    async (state) => {
+      pairs = [pair(1, 2)]
+      const w = await render(state)
+      expect(apiFetch).not.toHaveBeenCalled()
+      expect(w.find('[data-testid="duplicates-card"]').exists()).toBe(false)
+      expect(w.findAll('[data-pair]')).toHaveLength(0)
+    },
+  )
 })

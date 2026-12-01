@@ -57,9 +57,11 @@ async function confirm() {
     <p class="vt-cap">Вернётся второй записи</p>
     <ul class="vt-merge__effects">
       <li v-for="line in moved" :key="line">{{ line }}</li>
-      <li>Способы входа второй записи: она снова сможет входить сама.</li>
     </ul>
-    <p class="vt-merge__note">Все сессии основной записи закроются: войти придётся заново.</p>
+    <p class="vt-merge__note">
+      Способы входа вернутся второй записи. Все сессии основной записи закроются: войти придётся
+      заново.
+    </p>
 
     <div v-if="message" class="vt-mod-error" role="alert">
       <p class="vt-merge__fail">{{ message }}</p>
