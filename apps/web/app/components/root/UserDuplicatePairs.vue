@@ -4,8 +4,8 @@ import { computed, onMounted, ref } from 'vue'
 
 import EmptyState from '~/components/EmptyState.vue'
 import ErrorState from '~/components/ErrorState.vue'
-import UserMergeDialog from '~/components/root/UserMergeDialog.vue'
 import SkeletonList from '~/components/SkeletonList.vue'
+import UserMergeDialog from '~/components/root/UserMergeDialog.vue'
 import { apiErrorStatus } from '~/utils/api-error'
 import { accountMeta, accountTitle, mergeErrorView, pairReasonText } from '~/utils/root-user-merges'
 

@@ -4,9 +4,9 @@ import { computed, ref, watch } from 'vue'
 
 import EmptyState from '~/components/EmptyState.vue'
 import ErrorState from '~/components/ErrorState.vue'
+import SkeletonList from '~/components/SkeletonList.vue'
 import UserDuplicatePairs from '~/components/root/UserDuplicatePairs.vue'
 import UserMergeUndoDialog from '~/components/root/UserMergeUndoDialog.vue'
-import SkeletonList from '~/components/SkeletonList.vue'
 import { apiErrorStatus } from '~/utils/api-error'
 import { mergeMovedLines, mergeStatus, mergeTimeText } from '~/utils/root-user-merges'
 
