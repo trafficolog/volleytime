@@ -6,7 +6,7 @@ import { computed, defineComponent, h, onUnmounted, reactive, ref, Suspense, wat
 import Roster from './roster.vue'
 
 import AttendanceMarks from '~/components/AttendanceMarks.vue'
-import PaymentClaimsPanel from '~/components/PaymentClaimsPanel.vue'
+import RosterPaySheet from '~/components/RosterPaySheet.vue'
 
 const path = '/m/orgs/30/events/71/roster'
 const route = reactive({ params: { orgId: '30', eventId: '71' }, fullPath: path })
@@ -36,6 +36,13 @@ let orgData = ref({
   myMember: { role: 'owner', status: 'active', userId: 1 },
 })
 let rosterFixture: unknown[] = [bookingRow]
+let confirmAnswer = true
+const levelsData = ref({
+  levels: [
+    { code: 'v2', title: 'В2', description: '', sortOrder: 2 },
+    { code: 'v3', title: 'В3', description: '', sortOrder: 3 },
+  ],
+})
 const apiFetch = vi.fn(async (url: string, options?: { method?: string }) => {
   if (options?.method === 'PATCH') return { saved: 1, bookings: [] }
   if (url.endsWith('/bookings')) return { bookings: rosterFixture }
@@ -52,9 +59,15 @@ vi.stubGlobal('onUnmounted', onUnmounted)
 vi.stubGlobal('$fetch', apiFetch)
 vi.stubGlobal('apiErrorMessage', (_c: unknown, fallback: string) => fallback)
 vi.stubGlobal('apiErrorCode', () => undefined)
-vi.stubGlobal('useTelegram', () => ({ confirm: async () => true, haptic: () => undefined }))
-vi.stubGlobal('useFetch', (url: () => string) => {
-  if (url().endsWith('/30'))
+vi.stubGlobal('useTelegram', () => ({
+  confirm: async () => confirmAnswer,
+  haptic: () => undefined,
+}))
+vi.stubGlobal('useFetch', (url: (() => string) | string) => {
+  const u = typeof url === 'function' ? url() : url
+  if (u === '/api/levels')
+    return { data: levelsData, error: ref(null), status: ref('success'), refresh: vi.fn() }
+  if (u.endsWith('/30'))
     return { data: orgData, error: ref(null), status: ref('success'), refresh: vi.fn() }
   return { data: eventData, error: ref(null), status: ref('success'), refresh: vi.fn() }
 })
@@ -63,7 +76,7 @@ async function render() {
   const host = defineComponent({ render: () => h(Suspense, null, { default: () => h(Roster) }) })
   const wrapper = mount(host, {
     global: {
-      components: { AttendanceMarks, PaymentClaimsPanel },
+      components: { AttendanceMarks, RosterPaySheet },
       stubs: {
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         VtMiniHeader: {
@@ -73,6 +86,10 @@ async function render() {
         VtIcon: { template: '<i />' },
         VtAvatar: { template: '<span />' },
         VtChip: { template: '<span><slot /></span>' },
+        VtSheet: {
+          props: ['modelValue', 'title'],
+          template: '<div v-if="modelValue" role="dialog"><h2>{{ title }}</h2><slot /></div>',
+        },
         ErrorState: { props: ['message'], template: '<div role="alert">{{ message }}</div>' },
         SkeletonList: { template: '<div>Loading</div>' },
       },
@@ -93,6 +110,7 @@ beforeEach(() => {
     myMember: { role: 'owner', status: 'active', userId: 1 },
   })
   rosterFixture = [bookingRow]
+  confirmAnswer = true
   apiFetch.mockClear()
 })
 afterEach(() => {
@@ -119,7 +137,40 @@ describe('Mini App roster for attendance (M-26)', () => {
     expect(w.get('header').attributes('data-back')).toBe('/m/orgs/30/events/71')
     const urls = apiFetch.mock.calls.map(([url]) => url)
     expect(urls.some((u) => u.includes('/payments') || u.includes('/price'))).toBe(false)
-    expect(w.text()).not.toMatch(/BYN|byn|оплат/i)
+    // денег нет: ни сумм, ни статусов оплаты, ни счётчика «к оплате»
+    expect(w.text()).not.toMatch(/BYN|к оплате|оплачено|Принять|Подтвердить/)
+    expect(w.find('[data-testid="pay-line"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('a coach without the flag sees the hint to ask for payment acceptance, never an amount (30.2.3)', async () => {
+    orgData = ref({
+      organization: { id: 30 },
+      myMember: { role: 'coach', status: 'active', userId: 5, canAcceptPayment: false },
+    })
+    const w = await render()
+    expect(w.get('[data-testid="roster-money-hint"]').text()).toContain(
+      'попросите включить приём оплаты',
+    )
+    w.unmount()
+  })
+
+  it('shows level, position chips and the four counters to the owner (30.2.3)', async () => {
+    rosterFixture = [
+      {
+        ...bookingRow,
+        level: 'v3',
+        position: 'setter',
+        pendingPaymentIds: [5],
+        paidSeats: 0,
+        paymentClaim: null,
+      },
+    ]
+    const w = await render()
+    expect(w.text()).toContain('В3')
+    expect(w.get('[data-testid="position-chip"]').text()).toBe('связ. 1')
+    expect(w.findAll('.attendance__counts .vt-cap').map((e) => e.text())).toContain('к оплате')
+    expect(w.find('[data-testid="roster-money-hint"]').exists()).toBe(false)
     w.unmount()
   })
 
@@ -148,42 +199,92 @@ describe('Mini App roster for attendance (M-26)', () => {
     w.unmount()
   })
 
-  it('a coach with the payment flag sees the claims of the event and can confirm one (30.2.2)', async () => {
+  const claimRow = {
+    ...bookingRow,
+    status: 'pending_payment',
+    markable: false,
+    pendingPaymentIds: [5],
+    paidSeats: 0,
+    method: 'transfer',
+    paymentClaim: { method: 'transfer', claimedAt: START, amount: 1500, currency: 'BYN' },
+  }
+  const openSheet = async (w: Awaited<ReturnType<typeof render>>) => {
+    await w
+      .get('[data-testid="pay-line"]')
+      .findAll('button')
+      .find((b) => b.text() === 'Подтвердить')!
+      .trigger('click')
+    await flushPromises()
+  }
+
+  it('a coach with the payment flag sees the claim in the row and confirms it in the sheet (30.2.2, 30.2.3)', async () => {
     orgData = ref({
       organization: { id: 30 },
-      myMember: { role: 'coach', status: 'active', userId: 5 },
+      myMember: { role: 'coach', status: 'active', userId: 5, canAcceptPayment: true },
     })
-    rosterFixture = [
-      {
-        ...bookingRow,
-        status: 'pending_payment',
-        paymentClaim: { method: 'transfer', claimedAt: START, amount: 1500, currency: 'BYN' },
-      },
-    ]
+    rosterFixture = [claimRow]
     const w = await render()
-    expect(w.get('[data-testid="claims-panel"]').text()).toContain('Артём')
+    expect(w.get('[data-testid="pay-line"]').text()).toContain('говорит, что перевёл')
+    expect(w.find('[data-testid="roster-money-hint"]').exists()).toBe(false)
+    await openSheet(w)
+    const sheet = w.get('[role="dialog"]')
+    expect(sheet.text()).toContain('15,00')
     apiFetch.mockClear()
-    await w
+    await sheet
       .findAll('button')
-      .find((b) => b.text().includes('Подтвердить'))!
+      .find((b) => b.text() === 'Перевод пришёл')!
       .trigger('click')
     await flushPromises()
     expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/1/payment-confirm', {
       method: 'POST',
       body: { decision: 'confirm' },
     })
-    // после решения состав перечитывается
+    // после решения состав перечитывается, шторка закрыта
     expect(apiFetch.mock.calls.filter(([url]) => url.endsWith('/bookings'))).toHaveLength(1)
+    expect(w.find('[role="dialog"]').exists()).toBe(false)
     w.unmount()
   })
 
-  it('a coach without the flag gets rows without claims: no panel at all (30.2.2)', async () => {
-    orgData = ref({
-      organization: { id: 30 },
-      myMember: { role: 'coach', status: 'active', userId: 5 },
-    })
+  it('rejects the claim after a question, and keeps the sheet on «no» (30.2.2)', async () => {
+    rosterFixture = [claimRow]
     const w = await render()
-    expect(w.find('[data-testid="claims-panel"]').exists()).toBe(false)
+    await openSheet(w)
+    const reject = () =>
+      w
+        .get('[role="dialog"]')
+        .findAll('button')
+        .find((b) => b.text().includes('Отклонить'))!
+    confirmAnswer = false
+    apiFetch.mockClear()
+    await reject().trigger('click')
+    await flushPromises()
+    expect(apiFetch.mock.calls.filter(([, o]) => o?.method === 'POST')).toHaveLength(0)
+    confirmAnswer = true
+    await reject().trigger('click')
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/1/payment-confirm', {
+      method: 'POST',
+      body: { decision: 'reject' },
+    })
+    w.unmount()
+  })
+
+  it('an already handled claim (409) refreshes the roster and says so', async () => {
+    rosterFixture = [claimRow]
+    vi.stubGlobal('apiErrorCode', () => 'payment.not_pending')
+    const w = await render()
+    await openSheet(w)
+    apiFetch.mockImplementationOnce(async () => {
+      throw new Error('conflict')
+    })
+    await w
+      .get('[role="dialog"]')
+      .findAll('button')
+      .find((b) => b.text() === 'Перевод пришёл')!
+      .trigger('click')
+    await flushPromises()
+    expect(w.text()).toContain('уже обработана')
+    vi.stubGlobal('apiErrorCode', () => undefined)
     w.unmount()
   })
 
