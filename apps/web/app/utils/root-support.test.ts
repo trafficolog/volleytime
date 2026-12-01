@@ -152,18 +152,19 @@ describe('sortQueue', () => {
 })
 
 describe('queueCounters', () => {
-  it('counts new, in progress (with near and overdue), waiting for the user', () => {
+  it('counts new, in progress, waiting; near and overdue are those of the tickets in progress', () => {
     const items = [
       row({ status: 'new' }),
       row({ status: 'new', dueState: 'overdue' }),
       row({ status: 'in_progress', dueState: 'near' }),
+      row({ status: 'in_progress', dueState: 'overdue' }),
       row({ status: 'in_progress' }),
       row({ status: 'answered', dueState: 'met', firstRespondedAt: iso(3) }),
       row({ status: 'solved', dueState: 'met', firstRespondedAt: iso(3) }),
     ]
     const c = queueCounters(items, NOW)
     expect(c.new).toBe(2)
-    expect(c.inProgress).toBe(2)
+    expect(c.inProgress).toBe(3)
     expect(c.waiting).toBe(1)
     expect(c.near).toBe(1)
     expect(c.overdue).toBe(1)

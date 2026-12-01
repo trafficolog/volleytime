@@ -89,7 +89,7 @@ export interface QueueCounters {
   new: number
   inProgress: number
   waiting: number
-  /** Активные (новые и в работе) близко к сроку. */
+  /** Из «в работе»: близко к сроку и просрочено. */
   near: number
   overdue: number
   /** Медиана первого ответа за 7 дней, минуты; `null` — ответов не было. */
@@ -114,7 +114,7 @@ export function queueCounters(
     if (t.status === 'new') c.new += 1
     else if (t.status === 'in_progress') c.inProgress += 1
     else if (t.status === 'answered') c.waiting += 1
-    if (t.status === 'new' || t.status === 'in_progress') {
+    if (t.status === 'in_progress') {
       if (t.dueState === 'near') c.near += 1
       else if (t.dueState === 'overdue') c.overdue += 1
     }
