@@ -31,3 +31,9 @@ export class SlugTakenError extends OrganizationError {
     super('organization.slug_taken', `Slug "${slug}" is already taken`)
   }
 }
+/** Режим Mini App, которого роль участника в группе не даёт (30.1.3, M-25). */
+export class MemberModeUnavailableError extends OrganizationError {
+  constructor(mode: string) {
+    super('membership.mode_unavailable', `Mode ${mode} is not available for this role`)
+  }
+}

@@ -40,6 +40,7 @@ const member: OrganizationMember = {
   level: null,
   position: null,
   canAcceptPayment: false,
+  lastMode: null,
   createdAt: new Date('2026-09-29T07:00:00Z'),
   updatedAt: new Date('2026-09-29T07:00:00Z'),
 }

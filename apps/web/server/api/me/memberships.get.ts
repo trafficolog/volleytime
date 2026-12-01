@@ -13,7 +13,8 @@ defineRouteMeta({
       200: {
         description:
           '{ memberships: [{ organizationId, organizationName, organizationSlug, role, roles, ' +
-          'canAcceptPayment, modes }] }',
+          'canAcceptPayment, modes, lastMode }] }; lastMode — последний режим Mini App (30.1.3), ' +
+          'null — первый вход в группу',
       },
       401: { description: 'Нет сессии' },
     },
@@ -36,6 +37,7 @@ export default defineApiHandler(async (event) => {
           roles: memberRoles(member),
           canAcceptPayment: o.membershipRole === 'coach' && o.membershipCanAcceptPayment,
           modes: memberModes(member),
+          lastMode: o.membershipLastMode,
         }
       }),
   }

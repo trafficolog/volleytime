@@ -17,3 +17,4 @@ export {
   type EventPriceQuoteView,
 } from './pricing-read-model'
 export { readPublicEvent, initialsOf, PUBLIC_SLUG_RE, type PublicEventView } from './public-event'
+export { listCoachEvents, CoachEventsQuery, type CoachEventView } from './coach-events'
