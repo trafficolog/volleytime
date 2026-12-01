@@ -6,6 +6,7 @@ import { computed, defineComponent, h, onUnmounted, reactive, ref, Suspense, wat
 import Roster from './roster.vue'
 
 import AttendanceMarks from '~/components/AttendanceMarks.vue'
+import PaymentClaimsPanel from '~/components/PaymentClaimsPanel.vue'
 
 const path = '/m/orgs/30/events/71/roster'
 const route = reactive({ params: { orgId: '30', eventId: '71' }, fullPath: path })
@@ -51,6 +52,7 @@ vi.stubGlobal('onUnmounted', onUnmounted)
 vi.stubGlobal('$fetch', apiFetch)
 vi.stubGlobal('apiErrorMessage', (_c: unknown, fallback: string) => fallback)
 vi.stubGlobal('apiErrorCode', () => undefined)
+vi.stubGlobal('useTelegram', () => ({ confirm: async () => true, haptic: () => undefined }))
 vi.stubGlobal('useFetch', (url: () => string) => {
   if (url().endsWith('/30'))
     return { data: orgData, error: ref(null), status: ref('success'), refresh: vi.fn() }
@@ -61,7 +63,7 @@ async function render() {
   const host = defineComponent({ render: () => h(Suspense, null, { default: () => h(Roster) }) })
   const wrapper = mount(host, {
     global: {
-      components: { AttendanceMarks },
+      components: { AttendanceMarks, PaymentClaimsPanel },
       stubs: {
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         VtMiniHeader: {
@@ -143,6 +145,45 @@ describe('Mini App roster for attendance (M-26)', () => {
     expect(w.text()).toContain('Нужны права')
     expect(w.find('button[aria-label="Пришёл: Артём"]').exists()).toBe(false)
     expect(apiFetch.mock.calls.filter(([url]) => url.endsWith('/bookings'))).toHaveLength(0)
+    w.unmount()
+  })
+
+  it('a coach with the payment flag sees the claims of the event and can confirm one (30.2.2)', async () => {
+    orgData = ref({
+      organization: { id: 30 },
+      myMember: { role: 'coach', status: 'active', userId: 5 },
+    })
+    rosterFixture = [
+      {
+        ...bookingRow,
+        status: 'pending_payment',
+        paymentClaim: { method: 'transfer', claimedAt: START, amount: 1500, currency: 'BYN' },
+      },
+    ]
+    const w = await render()
+    expect(w.get('[data-testid="claims-panel"]').text()).toContain('Артём')
+    apiFetch.mockClear()
+    await w
+      .findAll('button')
+      .find((b) => b.text().includes('Подтвердить'))!
+      .trigger('click')
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/1/payment-confirm', {
+      method: 'POST',
+      body: { decision: 'confirm' },
+    })
+    // после решения состав перечитывается
+    expect(apiFetch.mock.calls.filter(([url]) => url.endsWith('/bookings'))).toHaveLength(1)
+    w.unmount()
+  })
+
+  it('a coach without the flag gets rows without claims: no panel at all (30.2.2)', async () => {
+    orgData = ref({
+      organization: { id: 30 },
+      myMember: { role: 'coach', status: 'active', userId: 5 },
+    })
+    const w = await render()
+    expect(w.find('[data-testid="claims-panel"]').exists()).toBe(false)
     w.unmount()
   })
 

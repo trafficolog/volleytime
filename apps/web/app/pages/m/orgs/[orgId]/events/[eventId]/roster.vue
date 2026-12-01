@@ -10,7 +10,8 @@ definePageMeta({ layout: 'miniapp-org', middleware: ['auth'] })
  * «Отметить пришедших» в Mini App (30.2.1, P-19, M-26): один экран для организатора и тренера
  * события. Организатор попадает сюда из «Управления» событием, тренер — из карточки события.
  * Состав берётся из GET …/bookings: у тренера без права на оплату строки приходят без денег, а
- * платежи и цены этот экран не запрашивает вообще.
+ * платежи и цены этот экран не запрашивает вообще. Заявления «Я оплатил» (30.2.2) приходят в тех же
+ * строках и только тем, кто видит деньги события: у тренера без флага панели заявлений нет.
  */
 const route = useRoute()
 const orgId = computed(() => Number(route.params.orgId))
@@ -116,6 +117,14 @@ const back = computed(() =>
       <ErrorState message="Нужны права организатора или тренера этого события" />
     </main>
     <main v-else class="px-4 py-4">
+      <PaymentClaimsPanel
+        v-if="!rosterError"
+        class="mb-4"
+        :org-id="orgId"
+        :rows="rows"
+        :tz="tz"
+        @resolved="loadRoster"
+      />
       <ErrorState v-if="rosterError" :message="rosterError" @retry="loadRoster" />
       <SkeletonList v-else-if="loading && rows.length === 0" :count="3" />
       <AttendanceMarks

@@ -107,6 +107,10 @@ const CODE_MESSAGES: Record<string, string> = {
   'group_page.complaint_limited': 'Не больше 3 жалоб в сутки',
   'group_page.not_found': 'Страница группы не найдена',
   'organization.not_found': 'Группа не найдена',
+  'payment.claim_not_found': 'Игрок уже снял отметку об оплате. Список обновлён',
+  'booking.not_payable': 'Запись или событие отменены: оплата не нужна',
+  'booking.payment_not_required': 'За эту запись платить не нужно',
+  'forbidden.accept_payment': 'Приём оплаты этого события вам недоступен',
   'payment.not_pending': 'Обещание уже обработано или заменено игроком новым. Список обновлён',
 }
 

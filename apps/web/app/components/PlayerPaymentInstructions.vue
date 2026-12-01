@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 
+import { paymentPurpose } from '~/utils/payment-claim'
 import { playerPaymentView, type PaymentMethodView } from '~/utils/payment-methods'
 
 /**
  * Экран «ждёт оплаты» у игрока (21.2.11): включённые способы группы и реквизиты перевода
  * (банк, последние 4 цифры, получатель). Выключенный способ не показывается; если выключены
  * все — объясняем, как оплатить. Только показ: запись и подтверждение платежа не затрагиваются.
+ * `purposeOf` (30.2.2) — событие, из которого строится назначение платежа для перевода
+ * («Основа 28 мая · Артём К.»): показывается рядом с реквизитами и копируется одной кнопкой.
  */
-const props = defineProps<{ orgId: number }>()
+const props = defineProps<{
+  orgId: number
+  purposeOf?: { title: string; startsAt: string | Date; tz: string }
+}>()
+const { user } = useAuth()
+const purpose = computed(() =>
+  props.purposeOf
+    ? paymentPurpose(props.purposeOf, props.purposeOf.tz, user.value?.name)
+    : undefined,
+)
 
 const methods = ref<PaymentMethodView[]>([])
 const state = ref<'loading' | 'ready' | 'error'>('loading')
@@ -32,6 +44,19 @@ onMounted(load)
 watch(() => props.orgId, load)
 
 const view = computed(() => playerPaymentView(methods.value))
+const showPurpose = computed(
+  () => !!purpose.value && view.value.lines.some((l) => l.method === 'transfer'),
+)
+const copied = ref(false)
+async function copyPurpose() {
+  try {
+    await navigator.clipboard.writeText(purpose.value ?? '')
+    copied.value = true
+    setTimeout(() => (copied.value = false), 2000)
+  } catch {
+    // буфер недоступен: назначение видно на экране, игрок перепишет его вручную
+  }
+}
 </script>
 
 <template>
@@ -50,5 +75,23 @@ const view = computed(() => playerPaymentView(methods.value))
         <span class="block text-sm text-vt-mute-2">{{ line.text }}</span>
       </li>
     </ul>
+    <div
+      v-if="state === 'ready' && showPurpose"
+      class="mt-3 flex items-center gap-2 rounded-[var(--r-chip)] bg-[var(--vt-bone)] px-3 py-2"
+      data-testid="payment-purpose"
+    >
+      <div class="min-w-0 flex-1">
+        <span class="vt-cap text-vt-mute-2 block">Назначение платежа</span>
+        <span class="text-sm font-medium break-words">{{ purpose }}</span>
+      </div>
+      <button
+        type="button"
+        class="vt-btn vt-btn--ghost vt-btn--sm"
+        aria-label="Скопировать назначение"
+        @click="copyPurpose"
+      >
+        {{ copied ? 'Скопировано' : 'Копировать' }}
+      </button>
+    </div>
   </div>
 </template>

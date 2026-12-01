@@ -52,6 +52,15 @@ export const LEDGER_CATEGORY_LABELS: Record<string, string> = {
   coach: 'Тренер',
 }
 
+/** Колонка «Источник» кассы (30.2.2, W-07): откуда взялась операция. */
+export const LEDGER_SOURCE_LABELS: Record<string, string> = {
+  confirmation: 'Подтверждение',
+  at_venue: 'На зале',
+  manual: 'Вручную',
+  system: 'Система',
+  refund: 'Возврат',
+}
+
 export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cash: 'Наличные',
   transfer: 'Перевод',

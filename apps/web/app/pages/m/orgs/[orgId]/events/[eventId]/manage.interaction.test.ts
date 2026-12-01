@@ -230,6 +230,42 @@ describe('event management interactions', () => {
     expect(apiFetch.mock.calls.filter(([, opts]) => opts?.method === 'POST')).toHaveLength(0)
     wrapper.unmount()
   })
+  it('«Я оплатил» (30.2.2): shows what the player says; reject drops only the claim', async () => {
+    paymentsFixture = [
+      {
+        ...payment,
+        method: 'transfer',
+        bookingId: 5,
+        claim: {
+          method: 'transfer',
+          claimedAt: '2026-09-26T10:00:00.000Z',
+          amount: 2500,
+          currency: 'BYN',
+        },
+      } as never,
+    ]
+    eventData = ref({ event: { ...event, status: 'closed' } }) as typeof eventData
+    const wrapper = await renderManage()
+    await wrapper
+      .findAll('[role="tab"]')
+      .find((tab) => tab.text() === 'Платежи')!
+      .trigger('click')
+    expect(wrapper.get('[data-testid="claim-chip"]').text()).toBe('говорит, что перевёл')
+    apiFetch.mockClear()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === 'Отклонить')!
+      .trigger('click')
+    expect(String(confirm.mock.calls.at(-1)?.[0])).toContain('заявление')
+    resolveConfirmation?.(true)
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/5/payment-confirm', {
+      method: 'POST',
+      body: { decision: 'reject' },
+    })
+    wrapper.unmount()
+  })
+
   it.each([
     ['?other=1', false],
     ['#other', false],

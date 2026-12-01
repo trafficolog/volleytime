@@ -233,6 +233,84 @@ describe('desktop roster next to the attendance section (30.2.1)', () => {
     wrapper.unmount()
   })
 
+  it('«Я оплатил» (30.2.2): the row says what the player claims; reject keeps the booking', async () => {
+    const claimed = booking(6, 'Оля', {
+      status: 'pending_payment',
+      markable: false,
+      method: 'transfer',
+      pendingPaymentIds: [12],
+      paymentClaim: {
+        method: 'transfer',
+        claimedAt: '2027-09-30T10:00:00Z',
+        amount: 2500,
+        currency: 'BYN',
+      },
+    })
+    apiFetch.mockImplementation(async (url: string, opts?: { method?: string }) =>
+      opts?.method ? {} : url.endsWith('/bookings') ? { bookings: [claimed] } : {},
+    )
+    const wrapper = await render()
+    const roster = wrapper.get('.vt-desktop-event-detail__rows')
+    expect(roster.text()).toContain('говорит, что перевёл')
+    await roster.get('button[aria-label="Отклонить заявление: Оля"]').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('заявление'))
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/6/payment-confirm', {
+      method: 'POST',
+      body: { decision: 'reject' },
+    })
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/api/organizations/30/payments/12/reject',
+      expect.anything(),
+    )
+    wrapper.unmount()
+  })
+
+  it('confirm of a claimed row keeps the payment route: the claim stays the cashbox source', async () => {
+    const claimed = booking(6, 'Оля', {
+      status: 'pending_payment',
+      markable: false,
+      method: 'transfer',
+      pendingPaymentIds: [12],
+      paymentClaim: {
+        method: 'transfer',
+        claimedAt: '2027-09-30T10:00:00Z',
+        amount: 2500,
+        currency: 'BYN',
+      },
+    })
+    apiFetch.mockImplementation(async (url: string, opts?: { method?: string }) =>
+      opts?.method ? {} : url.endsWith('/bookings') ? { bookings: [claimed] } : {},
+    )
+    const wrapper = await render()
+    await wrapper
+      .get('.vt-desktop-event-detail__rows button[aria-label="Подтвердить оплату: Оля"]')
+      .trigger('click')
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/payments/12/confirm', {
+      method: 'POST',
+    })
+    wrapper.unmount()
+  })
+
+  it('without a claim the reject keeps the old meaning: the booking is cancelled', async () => {
+    const plain = booking(7, 'Лёша', {
+      status: 'pending_payment',
+      markable: false,
+      pendingPaymentIds: [13],
+    })
+    apiFetch.mockImplementation(async (url: string, opts?: { method?: string }) =>
+      opts?.method ? {} : url.endsWith('/bookings') ? { bookings: [plain] } : {},
+    )
+    const wrapper = await render()
+    await wrapper.get('button[aria-label="Отклонить оплату: Лёша"]').trigger('click')
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/payments/13/reject', {
+      method: 'POST',
+    })
+    wrapper.unmount()
+  })
+
   it('before the start the attendance chips are not hidden (no attendance section yet)', async () => {
     vi.stubGlobal('useFetch', async () => ({
       data: ref({ event }),

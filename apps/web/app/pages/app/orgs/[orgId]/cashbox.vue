@@ -17,6 +17,7 @@ import {
 import { desktopSignInPath } from '~/utils/desktop-org-ui'
 import {
   LEDGER_CATEGORY_LABELS,
+  LEDGER_SOURCE_LABELS,
   PAYMENT_METHOD_LABELS,
   displayName,
   formatMoneyRu,
@@ -36,6 +37,8 @@ interface Entry {
   currency: string
   description: string | null
   method: string | null
+  /** Откуда операция (30.2.2): подтверждение, на зале, вручную, система, возврат. */
+  source?: string
   occurredAt: string
   event: { id: number; title: string; startsAt: string } | null
   author: Person | null
@@ -663,7 +666,8 @@ await load()
         <div v-if="entries.length && timezone" class="vt-card vt-cashbox-journal">
           <div class="vt-cashbox-journal__row vt-cashbox-journal__head" aria-hidden="true">
             <span class="vt-cap">Дата</span><span class="vt-cap">Описание</span
-            ><span class="vt-cap">Категория</span><span class="vt-cap">Способ</span
+            ><span class="vt-cap">Категория</span><span class="vt-cap">Источник</span
+            ><span class="vt-cap">Способ</span
             ><span class="vt-cap vt-cashbox-journal__amount">Сумма</span>
           </div>
           <ul>
@@ -678,6 +682,9 @@ await load()
                 </p>
               </div>
               <span class="vt-chip">{{ label(LEDGER_CATEGORY_LABELS, entry.category) }}</span>
+              <span class="text-sm" data-testid="entry-source">{{
+                entry.source ? label(LEDGER_SOURCE_LABELS, entry.source) : '—'
+              }}</span>
               <span class="text-sm text-vt-mute">{{
                 entry.method ? label(PAYMENT_METHOD_LABELS, entry.method) : '—'
               }}</span>

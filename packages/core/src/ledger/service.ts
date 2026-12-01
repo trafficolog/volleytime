@@ -319,10 +319,10 @@ export const ledgerService = {
 
 /**
  * Источник операции кассы (30.2.2, колонка «Источник» W-07): `manual` — ручной ввод; `refund` —
- * возврат платежа; оплата — `at_venue` (наличные на игре) или `confirmation` (подтверждён перевод).
- * Выводится из платежа, отдельного столбца нет: способ — из заявления игрока, иначе из платежа.
+ * возврат платежа; оплата — `at_venue` (наличные на игре), `confirmation` (подтверждён перевод) или
+ * `system` (онлайн-платёж, без участия человека). Выводится из платежа, отдельного столбца нет.
  */
-export type LedgerSource = 'manual' | 'refund' | 'at_venue' | 'confirmation'
+export type LedgerSource = 'manual' | 'refund' | 'at_venue' | 'confirmation' | 'system'
 
 function ledgerSource(r: {
   paymentId: number | null
@@ -331,6 +331,7 @@ function ledgerSource(r: {
 }): LedgerSource {
   if (r.paymentId === null) return 'manual'
   if (r.category === 'refund') return 'refund'
+  if (r.method === 'online') return 'system'
   return r.method === 'cash' ? 'at_venue' : 'confirmation'
 }
 
@@ -363,10 +364,11 @@ async function listHistoryRows(
       currency: ledgerEntries.currency,
       description: ledgerEntries.description,
       // способ ручной записи (21.2.19); у записей платежей — способ платежа, как раньше
-      // у подтверждённого заявления «Я оплатил» (30.2.2) — способ, который назвал игрок
+      // способ из заявления «Я оплатил» (30.2.2) — только у строки подтверждения (доход платежа):
+      // возврат и прочие записи платежа показывают способ самого платежа
       method: sql<
         'cash' | 'transfer' | 'online' | null
-      >`COALESCE(${ledgerEntries.method}, ${payments.claimMethod}, ${payments.method})`,
+      >`COALESCE(${ledgerEntries.method}, CASE WHEN ${ledgerEntries.type} = 'income' THEN ${payments.claimMethod} END, ${payments.method})`,
       paymentId: ledgerEntries.paymentId,
       occurredAt: ledgerEntries.occurredAt,
       createdAt: ledgerEntries.createdAt,

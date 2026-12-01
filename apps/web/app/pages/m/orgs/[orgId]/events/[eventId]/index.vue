@@ -1323,7 +1323,18 @@ async function reduceMySeats(kept: number) {
             paymentLabel.text
           }}</VtChip>
         </div>
-        <PlayerPaymentInstructions v-if="showPayInstructions" :org-id="orgId" />
+        <PlayerPaymentInstructions
+          v-if="showPayInstructions && ev"
+          :org-id="orgId"
+          :purpose-of="{ title: ev.title, startsAt: ev.startsAt, tz }"
+        />
+        <PlayerPaymentClaim
+          v-if="showPayInstructions"
+          :org-id="orgId"
+          :booking-id="my.id"
+          :tz="tz"
+          @changed="refresh()"
+        />
         <button
           v-if="canCancel"
           type="button"

@@ -277,3 +277,63 @@ describe('general pending payment queue', () => {
     wrapper.unmount()
   })
 })
+
+describe('«Я оплатил» in the pending queue (30.2.2)', () => {
+  const claimed = () => ({
+    ...payment,
+    method: 'transfer',
+    bookingId: 77,
+    claim: {
+      method: 'transfer',
+      claimedAt: '2026-09-26T10:05:00.000Z',
+      amount: 2500,
+      currency: 'BYN',
+    },
+  })
+
+  it('marks a claimed payment with what the player says; an unclaimed one has no mark', async () => {
+    pending = [claimed() as never, { ...payment, id: 12, method: 'cash', claim: null } as never]
+    const wrapper = await renderPayments()
+    expect(wrapper.text()).toContain('говорит, что перевёл')
+    expect(wrapper.text().match(/говорит, что/g)).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('confirm of a claimed payment keeps the existing payment route', async () => {
+    pending = [claimed() as never]
+    const wrapper = await renderPayments()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Подтвердить'))!
+      .trigger('click')
+    await flushPromises()
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/payments/11/confirm', {
+      method: 'POST',
+    })
+    wrapper.unmount()
+  })
+
+  it('reject of a claimed payment rejects only the claim: the booking stays', async () => {
+    pending = [claimed() as never]
+    const wrapper = await renderPayments()
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Отклонить'))!
+      .trigger('click')
+    await flushPromises()
+    expect(askConfirm).toHaveBeenCalledTimes(1)
+    expect(String((askConfirm.mock.calls as unknown[][])[0]?.[0])).toContain('заявление')
+    expect(String((askConfirm.mock.calls as unknown[][])[0]?.[0])).not.toContain(
+      'Запись будет отменена',
+    )
+    expect(apiFetch).toHaveBeenCalledWith('/api/organizations/30/bookings/77/payment-confirm', {
+      method: 'POST',
+      body: { decision: 'reject' },
+    })
+    expect(apiFetch).not.toHaveBeenCalledWith(
+      '/api/organizations/30/payments/11/reject',
+      expect.anything(),
+    )
+    wrapper.unmount()
+  })
+})

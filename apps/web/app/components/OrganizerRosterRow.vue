@@ -8,6 +8,7 @@ import {
   type RosterPricing,
   type RosterRowView,
 } from '~/utils/organizer-roster'
+import { claimSubtitle } from '~/utils/payment-claim'
 
 /**
  * Общая строка состава для организатора (20.5.6, 19.1.2): кабинет и Mini App. Статусы, «+N» и
@@ -48,6 +49,8 @@ const sub = computed(() =>
     // у абонемента способ уже назван чипом «абон.»
     view.value.chip?.text === ORGANIZER_ROSTER_LABELS.subscription ? null : method.value,
     view.value.queuedText,
+    // «Я оплатил» (30.2.2): видно только тем, кто видит деньги события — в строке тренера без флага поля нет
+    props.booking.paymentClaim ? claimSubtitle(props.booking.paymentClaim.method) : null,
     props.tz ? offerTextOf(props.booking.offer, props.tz) : null,
   ]
     .filter(Boolean)

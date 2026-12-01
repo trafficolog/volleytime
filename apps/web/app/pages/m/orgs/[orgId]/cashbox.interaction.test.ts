@@ -267,3 +267,25 @@ describe('cashbox v3 labels (21.1.1)', () => {
     wrapper.unmount()
   })
 })
+
+describe('cashbox source (30.2.2)', () => {
+  it('names the source of every entry in the subtitle', async () => {
+    entries = [
+      {
+        ...entry,
+        id: 1,
+        type: 'income',
+        category: 'payment_income',
+        source: 'confirmation',
+      } as never,
+      { ...entry, id: 2, type: 'income', category: 'payment_income', source: 'at_venue' } as never,
+      { ...entry, id: 3, source: 'manual' } as never,
+      { ...entry, id: 4, category: 'refund', source: 'refund' } as never,
+    ]
+    const wrapper = await renderCashbox()
+    for (const text of ['Подтверждение', 'На зале', 'Вручную', 'Возврат'])
+      expect(wrapper.text()).toContain(text)
+    entries = [entry]
+    wrapper.unmount()
+  })
+})
