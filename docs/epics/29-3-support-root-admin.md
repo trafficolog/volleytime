@@ -25,13 +25,14 @@ depends_on: ['29.1.1']
 
 ## Задачи
 
-| ID                                               | Задача                                  | Референс | Сложн. | Реализация          | Ревью             |
-| ------------------------------------------------ | --------------------------------------- | -------- | ------ | ------------------- | ----------------- |
-| [29.3.1](../tasks/29-3-1-platform-team-roles.md) | Роли команды платформы                  | R-15     | L      | `claude-sonnet-5-5` | `claude-opus-5-5` |
-| [29.3.2](../tasks/29-3-2-support-queue.md)       | Root Admin: очередь обращений           | R-12     | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
-| [29.3.3](../tasks/29-3-3-support-ticket.md)      | Root Admin: карточка обращения          | R-13     | L      | `claude-sonnet-5-5` | `claude-opus-5-5` |
-| [29.3.4](../tasks/29-3-4-support-settings.md)    | Root Admin: настройки поддержки         | R-14     | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
-| [29.3.5](../tasks/29-3-5-moderation-appeal.md)   | Обращение из баннера модерации страницы | —        | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| ID                                                    | Задача                                    | Референс | Сложн. | Реализация          | Ревью             |
+| ----------------------------------------------------- | ----------------------------------------- | -------- | ------ | ------------------- | ----------------- |
+| [29.3.1](../tasks/29-3-1-platform-team-roles.md)      | Роли команды платформы                    | R-15     | L      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| [29.3.2](../tasks/29-3-2-support-queue.md)            | Root Admin: очередь обращений             | R-12     | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| [29.3.3](../tasks/29-3-3-support-ticket.md)           | Root Admin: карточка обращения            | R-13     | L      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| [29.3.4](../tasks/29-3-4-support-settings.md)         | Root Admin: настройки поддержки           | R-14     | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| [29.3.5](../tasks/29-3-5-moderation-appeal.md)        | Обращение из баннера модерации страницы   | —        | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
+| [29.3.6](../tasks/29-3-6-support-handover-context.md) | Root Admin: передача обращения и контекст | R-13     | M      | `claude-sonnet-5-5` | `claude-opus-5-5` |
 
 ## Не делать
 
