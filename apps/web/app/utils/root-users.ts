@@ -161,6 +161,9 @@ export interface UserRowView {
   tone: 'grass' | 'amber' | 'mute'
   blocked: boolean
   root: boolean
+  /** id основной записи, с которой эта склеена (30.4.4); 
+ull — обычная запись. */
+  mergedInto: number | null
 }
 
 export function userRowView(row: PlatformUserRow, now: Date): UserRowView {
@@ -179,6 +182,7 @@ export function userRowView(row: PlatformUserRow, now: Date): UserRowView {
     tone: activityTone(row.lastActivityAt, now),
     blocked: row.blocked,
     root: row.isRootAdmin,
+    mergedInto: row.mergedIntoUserId,
   }
 }
 

@@ -3,6 +3,7 @@
 @import './root.css';
 @import './root-moderation.css';
 @import './root-support.css';
+@import './root-users-merge.css';
 
 @tailwind base;
 @tailwind components;
