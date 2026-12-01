@@ -41,11 +41,19 @@ export const auth = betterAuth({
       create: {
         // Платформенная блокировка (22.1.4, `users.is_active = false`): новую сессию не выдаём
         // ни email-OTP, ни Telegram. Уже выданные закрывает `platformUsersService.block`.
+        // Склеенная запись (30.4.4, `merged_into_user_id`): способы входа у основной, но если
+        // запись всё же найдена (ручная правка, гонка), сессию не выдаём.
         before: async (session) => {
           const [user] = await db
-            .select({ isActive: users.isActive })
+            .select({ isActive: users.isActive, mergedIntoUserId: users.mergedIntoUserId })
             .from(users)
             .where(eq(users.id, Number(session.userId)))
+          if (user && user.mergedIntoUserId !== null) {
+            throw new APIError('FORBIDDEN', {
+              message: 'Учётная запись объединена с другой. Войдите снова.',
+              code: 'user.merged',
+            })
+          }
           if (user && !user.isActive) {
             throw new APIError('FORBIDDEN', {
               message: 'Аккаунт заблокирован. Обратитесь в поддержку.',

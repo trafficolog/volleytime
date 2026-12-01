@@ -160,6 +160,19 @@ export {
   type PlatformUserTopRole,
 } from './platform/users-types'
 export {
+  USER_DUPLICATE_REASONS,
+  USER_MERGE_UNDO_DAYS,
+  type UserDuplicateAccount,
+  type UserDuplicatePair,
+  type UserDuplicateReason,
+  type UserDuplicatesList,
+  type UserMergeConflict,
+  type UserMergeConflictReason,
+  type UserMergeMovedCounts,
+  type UserMergeSummary,
+  type UserMergesList,
+} from './platform/user-merges-types'
+export {
   PLATFORM_POLICIES,
   PLATFORM_ROLES,
   platformRoleAllows,

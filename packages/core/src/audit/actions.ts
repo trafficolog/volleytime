@@ -38,6 +38,11 @@ export const AUDIT_ACTIONS = {
   // состояние `isActive`, без личных данных
   USER_BLOCKED: 'user.blocked',
   USER_UNBLOCKED: 'user.unblocked',
+  // склейка дублей пользователей (30.4.4): в журнале id склейки, записей и перенесённых строк, без
+  // email и Telegram; полный снимок для отмены — в `user_merges.snapshot`
+  USER_MERGED: 'user.merged',
+  USER_MERGE_UNDONE: 'user.merge_undone',
+  USER_DUPLICATE_DISMISSED: 'user.duplicate_dismissed',
   MEMBER_ADDED: 'member.added',
   MEMBER_ROLE_CHANGED: 'member.role_changed',
   MEMBER_BLOCKED: 'member.blocked',

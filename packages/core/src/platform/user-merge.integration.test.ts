@@ -40,6 +40,8 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
   const now = new Date('2026-12-01T12:00:00.000Z')
   const later = (days: number) => new Date(now.getTime() + days * 86_400_000)
   let seq = 0
+  const json = (v: unknown) =>
+    JSON.stringify(v, (_, x: unknown) => (typeof x === 'bigint' ? x.toString() : x))
   const staff = {} as Record<PlatformRole, number>
   let orgOwner: number
   let orgId: number
@@ -223,7 +225,7 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       const other = await emailUser('o')
       const tg = await tgUser('t')
       const [m] = [await merge(primary, secondary)]
-      const before = JSON.stringify(await db.select().from(users).orderBy(users.id))
+      const before = json(await db.select().from(users).orderBy(users.id))
       const audits = await db.$count(auditLog)
       for (const actor of [
         staff.finance,
@@ -247,7 +249,7 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
       expect(await db.$count(auditLog)).toBe(audits)
       expect(await db.$count(userDuplicateDismissals)).toBe(0)
       expect(await db.$count(userMerges)).toBe(1)
-      expect(JSON.stringify(await db.select().from(users).orderBy(users.id))).toBe(before)
+      expect(json(await db.select().from(users).orderBy(users.id))).toBe(before)
     })
 
     it('Owner and Admin can list, merge and undo', async () => {
@@ -501,7 +503,7 @@ describe('platformUserMergeService (integration)', { timeout: 120_000 }, () => {
         organizationId: g,
         fromUserId: s,
         toUserId: orgOwner,
-        tokenHash: 'h'.repeat(64),
+        tokenHash: 'a'.repeat(64),
         expiresAt: later(2),
       })
       expect(await merge(p, s).catch((x: unknown) => (x as { details?: unknown }).details)).toEqual(

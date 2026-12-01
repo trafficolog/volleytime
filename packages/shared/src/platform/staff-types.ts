@@ -31,9 +31,9 @@ export const PLATFORM_POLICIES = {
   organizationsManage: ['owner', 'admin'],
   /** Вход в организацию (R-09). */
   organizationEnter: ['owner', 'admin'],
-  /** Пользователи и склейка дублей: просмотр. */
+  /** Пользователи: просмотр (склейка дублей и её подсказки — только `usersManage`, 30.4.4). */
   users: ['owner', 'admin', 'moderator', 'support'],
-  /** Пользователи: блокировка, склейка. */
+  /** Пользователи: блокировка; склейка дублей, её подсказки и отмена (30.4.4). */
   usersManage: ['owner', 'admin'],
   /** Поддержка: обращения, шаблоны, база знаний (R-12–R-14, H-01). */
   support: ['owner', 'admin', 'support'],

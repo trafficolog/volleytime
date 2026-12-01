@@ -204,7 +204,7 @@ describe('/api/platform/users (HTTP)', { timeout: 60_000 }, () => {
     expect(await db.$count(auditLog)).toBe(before)
   })
 
-  it('exposes only list, card, block and unblock under /api/platform/users', async () => {
+  it('exposes only list, card, block, unblock and merge of duplicates (30.4.4) under /api/platform/users', async () => {
     const routes = (await listApiRoutes())
       .filter((r) => r.route.startsWith('/api/platform/users'))
       .map((r) => `${r.method} ${r.route}`)
@@ -212,8 +212,13 @@ describe('/api/platform/users (HTTP)', { timeout: 60_000 }, () => {
     expect(routes).toEqual([
       'get /api/platform/users',
       'get /api/platform/users/:id',
+      'get /api/platform/users/duplicates',
+      'get /api/platform/users/merges',
       'post /api/platform/users/:id/block',
       'post /api/platform/users/:id/unblock',
+      'post /api/platform/users/duplicates/dismiss',
+      'post /api/platform/users/merge',
+      'post /api/platform/users/merges/:id/undo',
     ])
   })
 })

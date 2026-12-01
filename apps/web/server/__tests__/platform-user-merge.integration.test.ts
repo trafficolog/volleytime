@@ -60,6 +60,7 @@ describe('/api/platform/users merge (HTTP)', { timeout: 60_000 }, () => {
         db.select().from(userDuplicateDismissals),
         db.select().from(auditLog).orderBy(asc(auditLog.id)),
       ]),
+      (_, v: unknown) => (typeof v === 'bigint' ? v.toString() : v),
     )
 
   async function clean() {
@@ -163,7 +164,7 @@ describe('/api/platform/users merge (HTTP)', { timeout: 60_000 }, () => {
 
   it('maps domain errors to HTTP statuses with codes and conflict details', async () => {
     const user = staff.admin
-    const [main, second] = await pair()
+    const [main] = await pair()
     const post = (body: unknown) => request('POST', '/api/platform/users/merge', { user, body })
     const self = await post({ primaryUserId: main, secondaryUserId: main })
     expect([self.status, codeOf(self.body)]).toEqual([422, 'platform.user_merge_self'])
