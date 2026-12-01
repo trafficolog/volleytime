@@ -26,11 +26,25 @@ async function columnApplied(url: string, table: string, column: string): Promis
 }
 
 /**
+ * Откат 0055 (30.1.3) снимает запомненный режим Mini App; отказа нет. Помощник откатывает 0055 и
+ * возвращает тег; следующая миграция добавляет свой шаг сюда.
+ */
+export async function rollbackMemberLastMode(url: string): Promise<string> {
+  const tag = await rollbackLastMigration(url)
+  if (tag !== '0055_member_last_mode')
+    throw new Error(`expected 0055 to roll back first, got ${tag}`)
+  return tag
+}
+
+/**
  * Откат 0054 (29.1.2) отказывает, пока у обращений есть отметки «не доставлено»; тесты старых
  * миграций работают на базах без них. Помощник откатывает 0054 и возвращает тег; следующая
  * миграция добавляет свой шаг сюда.
  */
 export async function rollbackSupportDelivery(url: string): Promise<string> {
+  // 30.1.3: новая миграция откатывается первой; повторный вызов после отказа 0054 её уже не найдёт
+  if (await columnApplied(url, 'organization_members', 'last_mode'))
+    await rollbackMemberLastMode(url)
   const tag = await rollbackLastMigration(url)
   if (tag !== '0054_support_delivery')
     throw new Error(`expected 0054 to roll back first, got ${tag}`)

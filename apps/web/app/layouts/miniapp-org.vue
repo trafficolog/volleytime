@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TabItem } from '~/components/vt/TabBar.vue'
+import { coachTabItems, modeBarLabel, modeOptions, type MemberMode } from '~/utils/member-mode'
 import {
   browserStorage,
   COLLECTIONS_TAB_SEEN_KEY,
@@ -16,6 +17,14 @@ const route = useRoute()
 const orgId = computed(() => Number(route.params.orgId))
 const menuOpen = ref(false)
 const menuDialogId = 'organizer-menu-dialog'
+// режим «Играю · Управляю · Веду» (30.1.3, M-25) — до запросов группы: «Играю» шлёт X-VT-Mode
+const { membership, mode, setMode } = await useMemberMode(orgId)
+const modeBar = computed(() =>
+  membership.value && modeOptions(membership.value).length
+    ? { label: modeBarLabel(membership.value), options: modeOptions(membership.value) }
+    : null,
+)
+const coachMode = computed(() => mode.value === 'coach')
 const {
   data,
   error: orgError,
@@ -116,19 +125,53 @@ async function checkGroupCollections() {
 onMounted(checkGroupCollections)
 watch([orgId, flagOff], checkGroupCollections)
 const showCollections = computed(() => flagOn.value || groupHasCollections.value)
+// «Состав» тренера — экран отметки ближайшей его тренировки (30.2.1); без тренировок — пустой экран
+const coachRosterTo = ref<string | null>(null)
+let coachRosterLoad = 0
+async function loadCoachRoster() {
+  const mine = ++coachRosterLoad
+  coachRosterTo.value = null
+  if (!coachMode.value) return
+  try {
+    const { events } = await $fetch<{ events: { id: number }[] }>(
+      `/api/me/coach/events?organizationId=${orgId.value}`,
+    )
+    if (mine === coachRosterLoad && events[0]) {
+      coachRosterTo.value = `${base.value}/events/${events[0].id}/roster`
+    }
+  } catch {
+    // без ответа вкладка ведёт на экран «Состав» тренера
+  }
+}
+onMounted(loadCoachRoster)
+watch([orgId, coachMode], loadCoachRoster)
+// «Веду» открывается на «Сегодня» тренера; вне «Веду» экраны тренера уводят на главную группы
+watch(
+  [coachMode, () => route.path, base],
+  ([coach, path, home]) => {
+    if (coach && path === home) void navigateTo(`${home}/coach`, { replace: true })
+    else if (!coach && path.startsWith(`${home}/coach`)) void navigateTo(home, { replace: true })
+  },
+  { immediate: true },
+)
+function onModeChange(next: string) {
+  void setMode(next as MemberMode)
+}
 const tabs = computed<TabItem[]>(() =>
   !isActiveMember.value
     ? []
-    : isManager.value
-      ? organizerTabItems(base.value, {
-          collections: showCollections.value,
-          collectionsDot: collectionsUnseen.value,
-        })
-      : playerTabs(base.value, availability.value, {
-          calendar: CALENDAR_PAGE_READY && calendarOn.value,
-          collections: showCollections.value,
-          collectionsDot: collectionsUnseen.value,
-        }),
+    : coachMode.value
+      ? coachTabItems(base.value, coachRosterTo.value)
+      : isManager.value
+        ? organizerTabItems(base.value, {
+            collections: showCollections.value,
+            collectionsDot: collectionsUnseen.value,
+          })
+        : playerTabs(base.value, availability.value, {
+            calendar: CALENDAR_PAGE_READY && calendarOn.value,
+            collections: showCollections.value,
+            collectionsDot: collectionsUnseen.value,
+          }),
 )
 function onTabAction(id: 'menu') {
   if (id === 'menu' && isManager.value) menuOpen.value = true
@@ -167,7 +210,17 @@ onUnmounted(() => dockObserver?.disconnect())
     }"
   >
     <OfflineBanner />
-    <slot />
+    <MemberModeBar
+      v-if="modeBar"
+      :label="modeBar.label"
+      :options="modeBar.options"
+      :mode="mode"
+      @change="onModeChange"
+    />
+    <!-- смена режима пересоздаёт экран: его данные читаются заново уже в новом режиме -->
+    <div :key="`${orgId}-${mode}`" class="contents">
+      <slot />
+    </div>
     <VtTabBar
       v-if="tabs.length"
       :items="tabs"

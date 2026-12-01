@@ -16,6 +16,8 @@ import {
 } from 'vue'
 import { createMemoryHistory, createRouter, RouterLink } from 'vue-router'
 
+import MemberModeBar from '../components/MemberModeBar.vue'
+import Segment from '../components/vt/Segment.vue'
 import Sheet from '../components/vt/Sheet.vue'
 import TabBar from '../components/vt/TabBar.vue'
 import type * as PlayerNavigation from '../utils/player-navigation'
@@ -46,9 +48,23 @@ let subscriptionBalances: unknown[] = []
 let collectionsFlag = true
 let groupCollections: unknown[] = []
 const features = ref<{ features: { cal: boolean } }>({ features: { cal: true } })
-const collectionsFetch = vi.fn(async (_url: string) => ({ collections: groupCollections }))
+let coachEvents: { id: number }[] = []
+const collectionsFetch = vi.fn(async (url: string) =>
+  url.startsWith('/api/me/coach/events')
+    ? { events: coachEvents }
+    : { collections: groupCollections },
+)
 vi.stubGlobal('$fetch', collectionsFetch)
 
+// режим Mini App (30.1.3): членство и режим задаёт тест, смена режима — шпион
+const memberMode = {
+  membership: ref<Record<string, unknown> | null>(null),
+  mode: ref<'play' | 'manage' | 'coach'>('play'),
+  setMode: vi.fn(async () => undefined),
+}
+vi.stubGlobal('useMemberMode', async () => memberMode)
+const navigateTo = vi.fn(async () => undefined)
+vi.stubGlobal('navigateTo', navigateTo)
 vi.stubGlobal('useRoute', () => route)
 vi.stubGlobal('computed', computed)
 vi.stubGlobal('ref', ref)
@@ -93,6 +109,9 @@ async function renderLayout(role: 'owner' | 'player', enabled = true) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      { path: '/m/orgs/7/coach', component: { template: '<div />' } },
+      { path: '/m/orgs/7/coach/schedule', component: { template: '<div />' } },
+      { path: '/m/orgs/7/events/31/roster', component: { template: '<div />' } },
       { path: '/m/orgs/7', component: { template: '<div />' } },
       { path: '/m/orgs/7/events', component: { template: '<div />' } },
       { path: '/m/orgs/7/calendar', component: { template: '<div />' } },
@@ -122,6 +141,8 @@ async function renderLayout(role: 'owner' | 'player', enabled = true) {
       components: {
         VtTabBar: TabBar,
         VtSheet: Sheet,
+        VtSegment: Segment,
+        MemberModeBar,
         VtIcon: { template: '<span aria-hidden="true" />' },
         OfflineBanner: { template: '<div />' },
       },
@@ -154,6 +175,93 @@ afterEach(() => {
   groupCollections = []
   features.value = { features: { cal: true } }
   collectionsFetch.mockClear()
+  memberMode.membership.value = null
+  memberMode.mode.value = 'play'
+  memberMode.setMode.mockClear()
+  navigateTo.mockClear()
+  coachEvents = []
+  route.path = '/m/orgs/7'
+  route.fullPath = '/m/orgs/7'
+})
+
+const ownerMembership = {
+  organizationId: 7,
+  organizationName: 'VolleyTime Минск',
+  role: 'owner',
+  roles: ['owner', 'player'],
+  canAcceptPayment: false,
+  modes: ['play', 'manage'],
+  lastMode: null,
+}
+const coachMembership = {
+  ...ownerMembership,
+  role: 'coach',
+  roles: ['coach', 'player'],
+  modes: ['play', 'coach'],
+}
+
+describe('Mini App mode bar (30.1.3, M-25)', () => {
+  const tabLabels = (wrapper: Awaited<ReturnType<typeof renderLayout>>['wrapper']) =>
+    wrapper.findAll('.vt-tabbar a').map((a) => a.text())
+
+  it('has no mode switch for a player without other roles', async () => {
+    memberMode.membership.value = { ...ownerMembership, role: 'player', modes: ['play'] }
+    const { wrapper } = await renderLayout('player')
+    expect(wrapper.find('[role="radiogroup"][aria-label="Режим"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Помощь и поддержка"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('shows «Играю · Управляю» with help to the owner and switches mode', async () => {
+    memberMode.membership.value = ownerMembership
+    memberMode.mode.value = 'manage'
+    const { wrapper } = await renderLayout('owner')
+    expect(wrapper.text()).toContain('VolleyTime Минск · владелец')
+    const radios = wrapper.findAll('[role="radio"]')
+    expect(radios.map((r) => r.text())).toEqual(['Играю', 'Управляю'])
+    expect(wrapper.find('button[aria-label="Помощь и поддержка"]').exists()).toBe(true)
+    await radios[0]!.trigger('click')
+    expect(memberMode.setMode).toHaveBeenCalledWith('play')
+    wrapper.unmount()
+  })
+
+  it('keeps the bar and help in «Играю» with the player tab bar', async () => {
+    memberMode.membership.value = ownerMembership
+    memberMode.mode.value = 'play'
+    // в «Играю» сервер отвечает как игроку (X-VT-Mode: play)
+    const { wrapper } = await renderLayout('player')
+    expect(wrapper.find('button[aria-label="Помощь и поддержка"]').exists()).toBe(true)
+    expect(tabLabels(wrapper)).toContain('Главная')
+    expect(tabLabels(wrapper)).not.toContain('Касса')
+    wrapper.unmount()
+  })
+
+  it('gives the coach «Сегодня · Состав · Расписание» without money tabs', async () => {
+    memberMode.membership.value = coachMembership
+    memberMode.mode.value = 'coach'
+    coachEvents = [{ id: 31 }]
+    route.path = '/m/orgs/7/coach'
+    route.fullPath = '/m/orgs/7/coach'
+    const { wrapper } = await renderLayout('player')
+    await flushPromises()
+    expect(wrapper.text()).toContain('VolleyTime Минск · тренер')
+    expect(wrapper.findAll('[role="radio"]').map((r) => r.text())).toEqual(['Играю', 'Веду'])
+    expect(tabLabels(wrapper)).toEqual(['Сегодня', 'Состав', 'Расписание'])
+    const hrefs = wrapper.findAll('.vt-tabbar a').map((a) => a.attributes('href'))
+    expect(hrefs[1]).toBe('/m/orgs/7/events/31/roster')
+    for (const money of ['Касса', 'Оплаты', 'Сборы', 'Абонементы']) {
+      expect(tabLabels(wrapper)).not.toContain(money)
+    }
+    wrapper.unmount()
+  })
+
+  it('opens «Сегодня» when the coach lands on the group home', async () => {
+    memberMode.membership.value = coachMembership
+    memberMode.mode.value = 'coach'
+    const { wrapper } = await renderLayout('player')
+    expect(navigateTo).toHaveBeenCalledWith('/m/orgs/7/coach', { replace: true })
+    wrapper.unmount()
+  })
 })
 
 describe('Mini App layout navigation interaction', () => {

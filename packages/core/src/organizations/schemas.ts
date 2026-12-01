@@ -24,3 +24,6 @@ export const UpdateOrganizationInput = z.object({
   subscriptionsEnabled: z.boolean().optional(),
 })
 export type UpdateOrganizationInput = z.infer<typeof UpdateOrganizationInput>
+
+/** Последний режим Mini App в группе (30.1.3, M-25): `PATCH /me/memberships/{groupId}`. */
+export const SetLastModeInput = z.object({ lastMode: z.enum(['play', 'manage', 'coach']) }).strict()

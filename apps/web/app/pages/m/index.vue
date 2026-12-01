@@ -35,7 +35,8 @@ async function targetRoute(): Promise<string> {
       const { orgId, eventId } = await $fetch<{ orgId: number; eventId: number }>(
         `/api/events/${target.eventId}/locate`,
       )
-      return `/m/orgs/${orgId}/events/${eventId}`
+      // ссылка из бота — для игрока: событие открывается в режиме «Играю» (30.1.3, M-25)
+      return `/m/orgs/${orgId}/events/${eventId}?mode=play`
     } catch {
       return '/m/orgs'
     }
