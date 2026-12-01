@@ -307,7 +307,7 @@ const sideRows = computed(() => {
               <button
                 type="button"
                 role="tab"
-                class="vt-btn vt-btn--sm"
+                class="vt-btn vt-btn--ghost vt-btn--sm"
                 data-testid="mode-reply"
                 :aria-selected="mode === 'reply'"
                 @click="mode = 'reply'"
@@ -317,7 +317,7 @@ const sideRows = computed(() => {
               <button
                 type="button"
                 role="tab"
-                class="vt-btn vt-btn--sm"
+                class="vt-btn vt-btn--ghost vt-btn--sm"
                 data-testid="mode-note"
                 :aria-selected="mode === 'note'"
                 @click="mode = 'note'"

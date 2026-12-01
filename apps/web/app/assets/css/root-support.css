@@ -331,3 +331,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.vt-tk-card .vt-btn--ghost,
+.vt-tk-tabs .vt-btn--ghost {
+  background: var(--vt-paper);
+}

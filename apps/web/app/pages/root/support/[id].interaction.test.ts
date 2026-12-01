@@ -97,8 +97,9 @@ function listRow(
   id: number,
   over: Partial<PlatformSupportTicketRow> = {},
 ): PlatformSupportTicketRow {
-  const { messages: _messages, ...base } = detail({ id, number: `S-${1000 + id}` })
-  return { ...base, ...over }
+  const base: Partial<PlatformSupportTicketDetail> = detail({ id, number: `S-${1000 + id}` })
+  delete base.messages
+  return { ...base, ...over } as PlatformSupportTicketRow
 }
 
 const PAST_SOLVED = listRow(2, {
