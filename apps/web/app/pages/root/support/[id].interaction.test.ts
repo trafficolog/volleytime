@@ -144,7 +144,7 @@ let current: PlatformSupportTicketDetail
 function fail(status: number, code?: string) {
   return Object.assign(new Error(`HTTP ${status}`), {
     statusCode: status,
-    data: code ? { statusMessage: code } : undefined,
+    data: code ? { data: { code } } : undefined,
   })
 }
 
