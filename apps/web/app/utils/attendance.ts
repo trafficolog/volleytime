@@ -15,6 +15,12 @@ export const MARK_LABELS: Record<AttendanceMark, string> = {
   late: 'Опоздал',
   no_show: 'Не пришёл',
 }
+/** Подписи легенды над строками состава (M-26): строчными, как в макете. */
+export const MARK_LEGEND: Record<AttendanceMark, string> = {
+  attended: 'пришёл',
+  late: 'опоздал',
+  no_show: 'не пришёл',
+}
 export const MARK_ICONS: Record<AttendanceMark, 'check' | 'clock' | 'close'> = {
   attended: 'check',
   late: 'clock',

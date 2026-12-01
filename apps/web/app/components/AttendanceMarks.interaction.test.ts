@@ -355,3 +355,94 @@ describe('AttendanceMarks', () => {
     expect(block).toMatch(/background:\s*var\(--vt-paper\)/)
   })
 })
+
+describe('AttendanceMarks: «Состав сегодня» (30.2.3, M-26)', () => {
+  const levels = [
+    { code: 'v2', title: 'В2', description: '', sortOrder: 2 },
+    { code: 'v3', title: 'В3', description: '', sortOrder: 3 },
+  ]
+  const money = {
+    pendingPaymentIds: [] as number[],
+    paidSeats: 0,
+    paymentClaim: null as unknown,
+    method: 'cash',
+  }
+  const claim = { method: 'transfer', claimedAt: START, amount: 1500, currency: 'BYN' }
+  const rows = () => [
+    row(1, 'Артём', {
+      ...money,
+      level: 'v3',
+      position: 'setter',
+      pendingPaymentIds: [5],
+      paymentClaim: claim,
+      status: 'pending_payment',
+      markable: false,
+    }),
+    row(2, 'Никита', { ...money, level: 'v2', position: 'libero', paidSeats: 1 }),
+    row(3, 'Лера', { ...money, level: null, position: 'libero', pendingPaymentIds: [6] }),
+  ]
+  const counterLabels = (w: ReturnType<typeof mountMarks>) =>
+    w.findAll('.attendance__counts .vt-cap').map((e) => e.text())
+
+  it('without money: three counters, no payment line, no amounts', () => {
+    const w = mountMarks({ levels }, rows())
+    expect(counterLabels(w)).toEqual(['пришли', 'не пришли', 'не отмечены'])
+    expect(w.find('[data-testid="pay-line"]').exists()).toBe(false)
+    expect(w.text()).not.toMatch(/BYN|к оплате|оплачено|не оплачено/)
+  })
+
+  it('with money: fourth counter «к оплате» counts unpaid and claimed bookings', () => {
+    const w = mountMarks({ levels, money: true }, rows())
+    expect(counterLabels(w)).toEqual(['пришли', 'не пришли', 'не отмечены', 'к оплате'])
+    expect(w.findAll('.attendance__counts .vt-mono')[3]!.text()).toBe('2')
+  })
+
+  it('with money: claim line shows «говорит, что перевёл», amount and «Подтвердить»; unpaid shows «Принять»', async () => {
+    const w = mountMarks({ levels, money: true }, rows())
+    // сначала отмечаемые строки (Лера — не оплачено), затем ждущие подтверждения (Артём — заявление)
+    const lines = w.findAll('[data-testid="pay-line"]')
+    expect(lines).toHaveLength(2)
+    expect(lines[0]!.text()).toContain('не оплачено')
+    expect(lines[0]!.get('button').text()).toBe('Принять')
+    expect(lines[1]!.text()).toContain('говорит, что перевёл')
+    expect(lines[1]!.text()).toContain('15,00')
+    expect(lines[1]!.text()).toContain('BYN')
+    await lines[1]!.get('button').trigger('click')
+    expect(w.emitted('pay')![0]![0]).toMatchObject({ id: 1 })
+  })
+
+  it('shows the level in the row subline and «оплачено» only with money', () => {
+    const w = mountMarks({ levels, money: true }, rows())
+    // Артём ждёт подтверждения оплаты и не отмечается: его строка отдельно, с «Подтвердить»
+    const paid = w.findAll('.attendance__row')[0]!
+    expect(paid.text()).toContain('Никита')
+    expect(paid.text()).toContain('В2')
+    expect(paid.text()).toContain('оплачено')
+    const waiting = w.get('.attendance__waiting-row')
+    expect(waiting.text()).toContain('Артём')
+    expect(waiting.text()).toContain('В3')
+    const plain = mountMarks({ levels }, rows())
+    expect(plain.findAll('.attendance__row')[0]!.text()).toContain('В2')
+    expect(plain.findAll('.attendance__row')[0]!.text()).not.toContain('оплачено')
+  })
+
+  it('shows position chips with counts for the roster', () => {
+    const w = mountMarks({ levels }, rows())
+    const chips = w.findAll('[data-testid="position-chip"]').map((c) => c.text())
+    expect(chips).toEqual(['связ. 1', 'либеро 2'])
+  })
+
+  it('shows the legend of the three marks above the rows, not in the read-only view', () => {
+    const w = mountMarks({ levels }, rows())
+    expect(w.get('.attendance__legend').text()).toBe('пришёл опоздал не пришёл')
+    vi.setSystemTime(at(30))
+    const closed = mountMarks({ levels, manager: false }, rows())
+    expect(closed.find('.attendance__legend').exists()).toBe(false)
+  })
+
+  it('with money the payment lines stay after the marking window closed: money is independent of it', () => {
+    vi.setSystemTime(at(30))
+    const w = mountMarks({ levels, money: true, manager: false }, rows())
+    expect(w.findAll('[data-testid="pay-line"]')).toHaveLength(2)
+  })
+})
