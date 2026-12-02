@@ -16,7 +16,7 @@
     "@types/node": "^26.5.1",
     "@types/nodemailer": "^8.0.2",
     "@volley-time/core": "workspace:*",
-    "vitest": "^4.0.0"
+    "vitest": "^5.1.2"
   },
   "type": "module",
   "main": "./src/index.ts",
