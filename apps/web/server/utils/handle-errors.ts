@@ -22,6 +22,7 @@ import {
   OrganizationLifecycleError,
   GroupPageError,
   SupportError,
+  KbError,
 } from '@volley-time/core'
 
 /** HTTP-статусы для доменных error-кодов. */
@@ -82,6 +83,14 @@ const CODE_STATUS: Record<string, number> = {
   'support.attachment_not_uploaded': 422,
   'support.attachment_type_mismatch': 422,
   'support.context_invalid': 422,
+  // база знаний (29.4.1, H-01)
+  'kb.article_not_found': 404,
+  'kb.section_not_found': 404,
+  'kb.section_invalid': 422,
+  'kb.slug_taken': 409,
+  'kb.section_slug_taken': 409,
+  'kb.stale': 409,
+  'kb.status_transition': 409,
   // команда платформы (29.3.1, R-15)
   'platform.staff_not_found': 404,
   'platform.staff_exists': 409,
@@ -284,7 +293,8 @@ export function handleServiceError(e: unknown): never {
     e instanceof NotificationSettingsError ||
     e instanceof OrganizationLifecycleError ||
     e instanceof GroupPageError ||
-    e instanceof SupportError
+    e instanceof SupportError ||
+    e instanceof KbError
   ) {
     const status = CODE_STATUS[e.code] ?? 400
     // доменная ошибка может нести безопасные детали ответа (например, `{ date, limit }` дневного лимита)

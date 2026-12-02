@@ -64,8 +64,8 @@ const CATEGORY_PREFIXES: Record<PlatformAuditCategory, string[]> = {
 const ROLE_SCOPE: Partial<Record<PlatformRole, string[]>> = {
   finance: [...CATEGORY_PREFIXES.balance, ...CATEGORY_PREFIXES.plans],
   moderator: ['user.', 'group_page.'],
-  // 29.1.1: и обращения в поддержку
-  support: ['user.', 'group_page.', 'support_ticket.'],
+  // 29.1.1: и обращения в поддержку; 29.4.1: и база знаний
+  support: ['user.', 'group_page.', 'support_ticket.', 'kb_section.', 'kb_article.'],
 }
 
 const startsWith = (prefixes: string[]): SQL =>
