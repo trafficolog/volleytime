@@ -285,6 +285,35 @@ describe('support tickets (integration)', () => {
     expect(log[1]!.newValue).toMatchObject({ from: null, to: support })
   })
 
+  it('assignees (29.3.6): active support-policy staff only, id and name only; Support and Admin hand over', async () => {
+    const analyst = await newUser('analyst')
+    await grantPlatformRole(analyst, 'analyst')
+    const blocked = await newUser('blocked')
+    await grantPlatformRole(blocked, 'support')
+    await db.update(users).set({ isActive: false }).where(eq(users.id, blocked))
+    for (const u of [support, admin]) {
+      const res = await platformSupportService.assignees({ userId: u })
+      expect(res.items.map((i) => i.id).sort()).toEqual([support, admin].sort())
+      for (const item of res.items) expect(Object.keys(item).sort()).toEqual(['id', 'name'])
+    }
+    for (const u of [finance, analyst, player]) {
+      expect(await codeOf(platformSupportService.assignees({ userId: u }))).toMatch(/^forbidden\./)
+    }
+    const t = await create(player)
+    await platformSupportService.update({ userId: support }, t.id, { assigneeUserId: admin })
+    await platformSupportService.update({ userId: admin }, t.id, { assigneeUserId: support })
+    expect(
+      await codeOf(
+        platformSupportService.update({ userId: support }, t.id, { assigneeUserId: analyst }),
+      ),
+    ).toBe('support.assignee_invalid')
+    expect(
+      await codeOf(
+        platformSupportService.update({ userId: support }, t.id, { assigneeUserId: blocked }),
+      ),
+    ).toBe('support.assignee_invalid')
+  })
+
   it('staff roles: finance and plain users are refused by the service too', async () => {
     const t = await create(player)
     for (const u of [finance, player]) {

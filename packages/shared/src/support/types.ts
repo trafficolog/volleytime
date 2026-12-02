@@ -155,6 +155,11 @@ export interface PlatformSupportTicketRow extends Omit<SupportTicketView, 'mine'
   undelivered: { at: string; reason: SupportUndeliveredReason } | null
 }
 
+/** Кому можно передать обращение (29.3.6): только имя и id, без контактов и роли. */
+export interface PlatformSupportAssigneeList {
+  items: { id: number; name: string }[]
+}
+
 export interface PlatformSupportTicketList {
   items: PlatformSupportTicketRow[]
 }
