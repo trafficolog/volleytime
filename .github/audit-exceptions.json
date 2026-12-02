@@ -37,13 +37,6 @@
       "expires": "2026-12-15"
     },
     {
-      "ghsa": "GHSA-86w9-cpqp-85rv",
-      "package": "node-forge",
-      "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
-    },
-    {
       "ghsa": "GHSA-68fv-2mgg-jv7q",
       "package": "source-map-js",
       "severity": "high",
@@ -135,53 +128,123 @@
       "expires": "2026-12-15"
     },
     {
-      "ghsa": "GHSA-7wch-p9px-956x",
-      "package": "node-forge",
+      "ghsa": "GHSA-25mm-r35j-6hgm",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-jc66-7q78-782g",
-      "package": "node-forge",
+      "ghsa": "GHSA-mhqm-9wj8-w7r4",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-8hrf-8g6f-7xwp",
-      "package": "node-forge",
+      "ghsa": "GHSA-jmj2-9c5q-vw73",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-hqq3-7jhf-c5jx",
-      "package": "node-forge",
+      "ghsa": "GHSA-hqgx-p3r3-2cfg",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-5x38-2vff-x55p",
-      "package": "node-forge",
+      "ghsa": "GHSA-gvrf-jx37-rjv5",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-rhr8-3pm8-cq29",
-      "package": "node-forge",
+      "ghsa": "GHSA-6wwr-g865-f46r",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     },
     {
-      "ghsa": "GHSA-6qrw-m8cv-hcxf",
-      "package": "node-forge",
+      "ghsa": "GHSA-4pf9-5fpx-xmr6",
+      "package": "tar",
       "severity": "high",
-      "reason": "Usage: dev-only (nuxt cli listhen / nitropack dev server). Fix needs a dependency bump (patched in >=1.4.1), out of scope for 27.2.2; tracked by task 27.2.8.",
-      "expires": "2026-12-15"
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-3wwj-8j6r-q339",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-98v3-7xjr-fg83",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-wpwg-r92p-fjjh",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-rgjp-p5j7-w36x",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-qv2w-fc3h-pm27",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-mpg7-vg3p-wc3m",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-ffhw-4r4q-5cwv",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-7c32-79xj-j3jp",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.2 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-72fp-85cc-g945",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=8.0.0 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
+    },
+    {
+      "ghsa": "GHSA-ph3c-p786-j4rp",
+      "package": "tar",
+      "severity": "high",
+      "reason": "Usage: build-time (nuxt > nitropack > @vercel/nft > @mapbox/node-pre-gyp > tar 7.5.22). Fix needs tar >=7.5.24 (major) via upstream nitropack/node-pre-gyp update; owner decision 2026-12-02: time-boxed exception, revisit on upstream release.",
+      "expires": "2027-01-01"
     }
   ]
 }
