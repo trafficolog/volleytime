@@ -159,6 +159,13 @@ export const AUDIT_ACTIONS = {
   SUPPORT_TICKET_STATUS_CHANGED: 'support_ticket.status_changed',
   SUPPORT_TICKET_ASSIGNED: 'support_ticket.assigned',
   SUPPORT_TICKET_TOPIC_CHANGED: 'support_ticket.topic_changed',
+  // база знаний (29.4.1, H-01); запись платформенная (organization_id = NULL, entity — раздел или
+  // статья): создание, правка (версия и поля), смена статуса и адреса
+  KB_SECTION_CREATED: 'kb_section.created',
+  KB_SECTION_UPDATED: 'kb_section.updated',
+  KB_ARTICLE_CREATED: 'kb_article.created',
+  KB_ARTICLE_UPDATED: 'kb_article.updated',
+  KB_ARTICLE_STATUS_CHANGED: 'kb_article.status_changed',
 } as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS]
@@ -188,3 +195,5 @@ export type AuditEntityType =
   | 'group_page_complaint'
   | 'platform_staff'
   | 'support_ticket'
+  | 'kb_section'
+  | 'kb_article'
