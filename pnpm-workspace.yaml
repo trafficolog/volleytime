@@ -8,5 +8,7 @@ allowBuilds:
 overrides:
   cross-spawn: '^7.1.0'
   drizzle-orm: '0.45.2'
+  node-forge: '^1.4.1'
   postgres: '3.4.9'
   typescript: '5.9.3'
+  ws: '^8.23.0'
