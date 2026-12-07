@@ -13,12 +13,12 @@
   "dependencies": {
     "@sentry/node": "^10.75.0",
     "@volley-time/shared": "workspace:*",
-    "grammy": "^1.40.1"
+    "grammy": "^1.48.0"
   },
   "devDependencies": {
-    "@types/node": "^26.5.1",
+    "@types/node": "^26.6.11",
     "tsup": "^8.5.1",
-    "tsx": "^4.20.6",
+    "tsx": "^4.23.15",
     "vitest": "^4.0.0"
   }
 }
